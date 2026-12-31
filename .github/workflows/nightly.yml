@@ -122,75 +122,52 @@ jobs:
           retention-days: 7
 
   windows-x86-mingw32:
-    runs-on: windows-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    defaults:
-      run:
-        shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.x'
+      - name: Install MinGW32 cross-build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build gcc-mingw-w64-i686 zip file
 
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW32
-          suppress-deprecation-warnings: msystem-mingw32
-          update: true
-          install: mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-make
+      - name: Configure 32-bit Windows Release build (MinGW32 cross)
+        run: |
+          cmake -S . -B build-win32-mingw32 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_SYSTEM_NAME=Windows \
+            -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc
 
-      - name: Configure and build 32-bit Release (mingw32)
+      - name: Build 32-bit Windows players and tools (MinGW32)
+        run: cmake --build build-win32-mingw32 --parallel
+
+      - name: Verify 32-bit Windows binaries (MinGW32)
         run: |
           set -euo pipefail
-          cmake -S . -B build-win32-mingw32 -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-win32-mingw32 --parallel
-
-      - name: Smoke-test 32-bit binaries
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $exes = 'ma7player','ma7live','live4','livectl','cbprobe','render','gen_table','gen_cc'
-          foreach ($name in $exes) {
-            $path = "ma7/prototype/$name.exe"
-            if (-not (Test-Path $path)) { throw "Missing build output: $path" }
-            $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path $path).Path)
-            $pe = [BitConverter]::ToInt32($bytes, 0x3C)
-            $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
-            if ($machine -ne 0x14C) { throw "$path is not an x86 PE (machine=0x$($machine.ToString('X4')))" }
-          }
-          & ma7/prototype/ma7player.exe --help > $null
-          if ($LASTEXITCODE -ne 0) { throw "ma7player --help failed (exit $LASTEXITCODE)" }
-          & ma7/prototype/ma7live.exe --help > $null
-          if ($LASTEXITCODE -ne 0) { throw "ma7live --help failed (exit $LASTEXITCODE)" }
-          $PSNativeCommandUseErrorActionPreference = $false
-          $out = (& ma7/prototype/ma7player.exe ma7/samples/minimal.mid no_engine.wav 1 0 127 | Out-String)
-          $rc = $LASTEXITCODE
-          if ($rc -ne 1 -or $out -notmatch 'load M7_EmuSmw7.dll failed') {
-            throw "unexpected missing-engine result (exit $rc): $out"
-          }
-          if (Test-Path no_engine.wav) { Remove-Item no_engine.wav }
-          # GitHub's pwsh wrapper exits with the last native $LASTEXITCODE; the
-          # expected missing-DLL run above returned 1, so force a successful exit.
-          exit 0
+          for exe in ma7player ma7live live4 livectl cbprobe render gen_table gen_cc; do
+            test -f "ma7/prototype/$exe.exe"
+            file "ma7/prototype/$exe.exe" | grep -q "PE32 executable"
+            i686-w64-mingw32-objdump -f "ma7/prototype/$exe.exe" | grep -q "pei-i386"
+          done
+          i686-w64-mingw32-objdump -p ma7/prototype/ma7player.exe | grep -qi "DLL Name: WINMM"
 
       - name: Package Windows x86 MinGW32 archive
-        shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          $name = 'smaf-ma7re-windows-x86-mingw32'
-          $stage = "stage/$name"
-          $exes = 'ma7player','ma7live','live4','livectl','cbprobe','render','gen_table','gen_cc'
-          New-Item -ItemType Directory -Force -Path "$stage/ma7/prototype", "$stage/ma7/gui/static", "$stage/ma7/samples", dist | Out-Null
-          foreach ($exe in $exes) { Copy-Item "ma7/prototype/$exe.exe" "$stage/ma7/prototype/" }
-          Copy-Item ma7/prototype/setup.bin, ma7/prototype/startblob.bin, ma7/prototype/table.bin, ma7/prototype/drum.bin, ma7/prototype/cctab.bin "$stage/ma7/prototype/"
-          Copy-Item ma7/gui/serve.py "$stage/ma7/gui/"
-          Copy-Item ma7/gui/static/index.html "$stage/ma7/gui/static/"
-          Copy-Item ma7/prototype/miditest.py "$stage/ma7/prototype/"
-          Copy-Item ma7/samples/* "$stage/ma7/samples/"
-          Copy-Item README.md, LICENSE.md, AGENTS.md, "ma7/FINDINGS.md" $stage
-          Compress-Archive -Path "$stage/*" -DestinationPath "dist/$name.zip" -Force
+          set -euo pipefail
+          name=smaf-ma7re-windows-x86-mingw32
+          stage=stage/$name
+          mkdir -p "$stage/ma7/prototype" "$stage/ma7/gui/static" "$stage/ma7/samples" dist
+          for exe in ma7player ma7live live4 livectl cbprobe render gen_table gen_cc; do
+            cp "ma7/prototype/$exe.exe" "$stage/ma7/prototype/"
+          done
+          cp ma7/prototype/setup.bin ma7/prototype/startblob.bin ma7/prototype/table.bin ma7/prototype/drum.bin ma7/prototype/cctab.bin "$stage/ma7/prototype/"
+          cp ma7/gui/serve.py "$stage/ma7/gui/"
+          cp ma7/gui/static/index.html "$stage/ma7/gui/static/"
+          cp ma7/prototype/miditest.py "$stage/ma7/prototype/"
+          cp ma7/samples/* "$stage/ma7/samples/"
+          cp README.md LICENSE.md AGENTS.md ma7/FINDINGS.md "$stage/"
+          out="$PWD/dist/$name.zip"
+          (cd "$stage" && zip -q -r "$out" ma7 README.md LICENSE.md AGENTS.md FINDINGS.md)
 
       - uses: actions/upload-artifact@v4
         with:

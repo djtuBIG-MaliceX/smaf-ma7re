@@ -3,7 +3,8 @@ cmake_minimum_required(VERSION 3.16)
 # On 32-bit Linux x86_64 hosts, default to -m32 before project() so plain
 # `cmake -S . -B build` produces 32-bit x86 ELF binaries (the engine DLLs are
 # x86 PE images and the native PE loader in ma7_linux_pe.c is 32-bit only).
-if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_C_FLAGS_INIT AND NOT CMAKE_TOOLCHAIN_FILE)
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_C_FLAGS_INIT AND NOT CMAKE_TOOLCHAIN_FILE
+   AND NOT DEFINED CMAKE_SYSTEM_NAME)
     set(CMAKE_C_FLAGS_INIT "-m32")
     set(CMAKE_EXE_LINKER_FLAGS_INIT "-m32")
 endif()
