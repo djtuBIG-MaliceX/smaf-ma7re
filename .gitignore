@@ -9,4 +9,8 @@
 __pycache__/
 *.pyc
 *.wav
+*.exe
+*.pdb
+/build/
+/build-*/
 ma7/gui/cache/

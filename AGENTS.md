@@ -13,10 +13,10 @@ Reverse-engineered harnesses for Yamaha's MA7 SMAF/SMF emulation core (2005 Yama
 
 - **Never commit the Yamaha DLLs.** `M7_EmuSmw7.dll` and `M7_EmuHw.dll` in the repo root are proprietary, git-ignored, and documented by SHA-256 in `README.md`. Never modify or delete them, and never modify the Yamaha install directory. If they are missing from the working tree, the harnesses cannot run.
 - **`ma7/` is the tracked project; `.work/` is untracked scratch.** Do not put needed/user-facing files under `.work/`. `.work/` holds RE captures (`re/`), research probe binaries, old caches, and downloaded validation files.
-- **32-bit Windows target** (x86 PE) running on x64 via WOW64. Build with MSYS2 mingw32 through the bash wrapper (below); calling `mingw32/bin/gcc.exe` directly fails because the mount prefix is missing.
+- **32-bit Windows target** (x86 PE) running on x64 via WOW64. **Must use a 32-bit x86 compiler; 64-bit builds are not supported** (the engine DLLs are 32-bit and cannot load in a 64-bit process). Use CMake from the repo root (below); CMake fails if `CMAKE_SIZEOF_VOID_P` is not 4. For the MSYS2 mingw32 toolchain use the bash wrapper and `-G "MinGW Makefiles"`; calling `mingw32/bin/gcc.exe` directly fails because the mount prefix is missing.
 - **Engine directory = repo root.** Every harness calls `set_engine_dir()`, which walks up from the executable's folder until it finds `M7_EmuSmw7.dll`, chdirs there and loads it; `M7_EmuSmw7.dll` dynamically loads `M7_EmuHw.dll` from the same folder during `Mapi_EmuInitialize`. Do not reintroduce hardcoded `C:\Program Files...` paths.
 - **Runtime data paths are exe-relative.** `setup.bin`, `startblob.bin`, `table.bin`, `drum.bin`, `cctab.bin` and generated WAVs (`live4.wav`, `live_selftest.wav`, `livectl.wav`) are resolved from the executable's own folder via `GetModuleFileNameA(NULL, ...)`, not from cwd or `.work/`.
-- **Generated outputs stay out of git**: `*.wav`, `ma7/gui/cache/`, `__pycache__/` are git-ignored. When smoke-testing, delete generated WAVs afterwards.
+- **Generated outputs stay out of git**: `*.exe`, `*.wav`, `build/`, `build-*/`, `ma7/gui/cache/`, `__pycache__/` are git-ignored. Never commit executable binaries; build outputs go into `ma7/prototype/`. When smoke-testing, delete generated WAVs afterwards.
 - **GUI paths are structural, not absolute**: `serve.py` derives `WORK = dirname(HERE)` where `HERE = ma7/gui`, so `SAMPLES = ma7/samples`, `PROTO = ma7/prototype`, `CACHE = ma7/gui/cache`, `STATIC = ma7/gui/static`. Keep that layout if moving things.
 - When moving/renaming files, update `README.md`, this file and `ma7/FINDINGS.md` together.
 
@@ -24,20 +24,22 @@ Reverse-engineered harnesses for Yamaha's MA7 SMAF/SMF emulation core (2005 Yama
 
 ```
 M7_EmuSmw7.dll, M7_EmuHw.dll   engine DLLs in repo root (not tracked; SHA-256 in README.md)
+CMakeLists.txt                 root CMake build (outputs x86 .exe files into ma7/prototype/, git-ignored)
 README.md                      usage guide for every harness
 AGENTS.md                      this guide
 .gitignore
 ma7/
   FINDINGS.md                  full RE write-up, register map, evidence, frontend plan
   prototype/
-    ma7player.c/.exe           SMF/MMF player CLI: offline WAV render / mode 1 DirectSound realtime / --play / --help (JSON stats)
-    ma7live.c/.exe             live MIDI/keyboard synth (waveOut, 32 voices)
-    live4.c/.exe               scripted live-note injection demo (used by GUI /api/live)
-    livectl.c/.exe             CC7/pan/bend/note-off verification renderer
-    cbprobe.c/.exe             engine callback timing probe (SMF vs MMF)
-    render.c/.exe              minimal renderer (engine variant f0c, optional dir override)
-    gen_table.c/.exe           regenerates table.bin (melodic) and drum.bin (GM ch9 drum map, chan arg)
-    gen_cc.c/.exe              regenerates cctab.bin (CC7/CC10/bend encodings)
+    ma7player.c                SMF/MMF player CLI: offline WAV render / mode 1 DirectSound realtime / --play / --help (JSON stats)
+    ma7live.c                  live MIDI/keyboard synth (waveOut, 32 voices)
+    live4.c                    scripted live-note injection demo (used by GUI /api/live)
+    livectl.c                  CC7/pan/bend/note-off verification renderer
+    cbprobe.c                  engine callback timing probe (SMF vs MMF)
+    render.c                   minimal renderer (engine variant f0c, optional dir override)
+    gen_table.c                regenerates table.bin (melodic) and drum.bin (GM ch9 drum map, chan arg)
+    gen_cc.c                   regenerates cctab.bin (CC7/CC10/bend encodings)
+    *.exe                      build outputs (not tracked; produced by CMake into this folder)
     hw_stereo.h                shared helper: re-dispatch Hw port-4 strip/master routing after engine Open
                                (engine sets direct-route/3D bus channel setup -> mono fold; clears it to L/R pan)
     miditest.py                WinMM MIDI loopback sender (device 2 → live synth input 0)
@@ -51,12 +53,24 @@ ma7/
 
 ## Build
 
+CMake is the build system; configure from the repo root. **A 32-bit x86 compiler is required; 64-bit builds are not supported** and CMake exits with an error when `CMAKE_SIZEOF_VOID_P` is not 4. Outputs are written to `ma7/prototype/*.exe` (git-ignored) so runtime data blobs stay next to the executables.
+
+MSYS2 mingw32 (recommended):
+
 ```bash
-/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; for f in *.c; do n=${f%.c}; libs="-lm"; { [ "$n" = ma7live ] || [ "$n" = ma7player ]; } && libs="-lwinmm -lm"; gcc -O2 -o $n.exe $f $libs; done'
+/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re; cmake -S . -B build-mingw32 -G "MinGW Makefiles" && cmake --build build-mingw32'
 ```
 
-- `ma7live.c` and `ma7player.c` need `-lwinmm -lm`; all other `.c` files need `-lm`.
-- Single file: `gcc -O2 -o ma7player.exe ma7player.c -lwinmm -lm`.
+Visual Studio x86 (from a normal Windows terminal in the repo root):
+
+```powershell
+cmake -S . -B build
+cmake --build build --config Release
+```
+
+- `CMakeLists.txt` defaults the Visual Studio generator to the `Win32` platform when `-A` is omitted; `-A x64` fails the 32-bit check.
+- `ma7live` and `ma7player` link `winmm`; all harnesses link `m` on MinGW (math is in the CRT for MSVC).
+- `gen_table.exe` / `gen_cc.exe` default to writing next to themselves (`ma7/prototype/`), as before.
 
 ## Smoke verification (run from repo root; the two root DLLs are required)
 

@@ -32,9 +32,9 @@ static void init_cfg(EmuCfg *c, int rate, int mode, int f0c) {
     c->h[8]=c->h[9]=c->h[10]=c->h[11]=12; c->h[12]=c->h[13]=16; c->h[14]=c->h[15]=24;
     c->f40 = 0xddd; c->f44 = 1;
 }
-typedef int (__stdcall *PFN_EmuInit)(int, EmuCfg*, void*, void*, void*, int);
-typedef int (__stdcall *PFN_EmuGenerate)(void*, int);
-typedef int (__stdcall *PFN_DevCtrlEx)(unsigned, int, void*);
+typedef int (__cdecl *PFN_EmuInit)(int, EmuCfg*, void*, void*, void*, int);
+typedef int (__cdecl *PFN_EmuGenerate)(void*, int);
+typedef int (__cdecl *PFN_DevCtrlEx)(unsigned, int, void*);
 typedef int (__cdecl *PFN_SetMode)(int);
 typedef int (__cdecl *PFN_Void)(void);
 typedef int (__cdecl *PFN_HwWrite)(int, int);
@@ -165,7 +165,7 @@ static void set_bend(int ch, int bend14) {
     out[n++] = 0x80; out[n++] = 0x90; out[n++] = cctab[256 + bend14*2]; out[n++] = cctab[256 + bend14*2 + 1];
     pPort4(out, n);
 }
-static short segbuf[16][48000*2]; static int seglen[8];
+static short segbuf[16][48000*2];
 static int seg_idx = 0;
 static void capture_seg(int total) {
     int frames = 0;
@@ -174,7 +174,7 @@ static void capture_seg(int total) {
         for (int i = 0; i < chunk; i++) { segbuf[seg_idx][(frames+i)*2] = (short)(bL[i]&0xffff); segbuf[seg_idx][(frames+i)*2+1] = (short)(bR[i]&0xffff); }
         frames += chunk;
     }
-    seglen[seg_idx] = total; seg_idx++;
+    seg_idx++;
 }
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);

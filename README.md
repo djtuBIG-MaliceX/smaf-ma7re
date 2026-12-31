@@ -1,4 +1,4 @@
-# MA7 / SMAF engine — reverse-engineered harnesses
+# MA7 / SMAF engine - reverse-engineered harnesses
 
 Yamaha MA7 SMAF playback and live-MIDI prototype built on the Yamaha ATS 2005 emulation DLLs (`M7_EmuSmw7.dll` + `M7_EmuHw.dll`).
 Deep technical notes, register/stream decode, evidence and frontend plan: `ma7/FINDINGS.md`. Contributor/agent guide: `AGENTS.md`.
@@ -6,14 +6,15 @@ Deep technical notes, register/stream decode, evidence and frontend plan: `ma7/F
 ## Layout
 
 ```
-M7_EmuSmw7.dll          Yamaha ATS engine, 32-bit x86 (8,200,192 B, 2005-12-26)   NOT in git — see hashes below
-M7_EmuHw.dll            Yamaha emulated hardware layer, 32-bit x86 (2,260,992 B)   NOT in git — see hashes below
+M7_EmuSmw7.dll          Yamaha ATS engine, 32-bit x86 (8,200,192 B, 2005-12-26)   NOT in git - see hashes below
+M7_EmuHw.dll            Yamaha emulated hardware layer, 32-bit x86 (2,260,992 B)   NOT in git - see hashes below
+CMakeLists.txt          root CMake build (outputs x86 .exe files into ma7/prototype/)
 README.md               this file
 AGENTS.md               project / agent guide
 .gitignore
 ma7/
   FINDINGS.md           full reverse-engineering write-up + frontend plan
-  prototype/            C harnesses (sources + exes), data blobs, miditest.py
+  prototype/            C harness sources + data blobs + miditest.py (.exe build outputs are not tracked)
   gui/                  serve.py (HTTP bridge) + static/index.html (web GUI)
   samples/              small test .mid/.mmf files
 .work/                  untracked working area (RE captures, probe binaries, caches, downloads)
@@ -42,11 +43,11 @@ Each harness calls `set_engine_dir()` at startup: it walks up from the executabl
 
 `render.exe` accepts an optional trailing `dir` argument to override the engine directory (e.g. another install).
 
-Requirements: Windows (32-bit exes run on x64 via WOW64). Python 3 for the GUI server and `miditest.py` (stdlib only). MSYS2 mingw32 gcc only if rebuilding.
+Requirements: Windows (x86 32-bit executables run on x64 via WOW64) and Python 3 for the GUI server and `miditest.py` (stdlib only). Rebuilding requires CMake and a 32-bit x86 compiler (MSYS2 mingw32 gcc, or 32-bit MSVC). **64-bit builds are not supported** - the Yamaha engine DLLs are 32-bit x86 and cannot be loaded by a 64-bit executable.
 
 All examples below assume the current directory is the repo root (`D:\Projects\Other\smaf-ma7re`).
 
-## 1. Player CLI — `ma7\prototype\ma7player.exe`
+## 1. Player CLI - `ma7\prototype\ma7player.exe`
 
 Offline render of a Standard MIDI File or SMAF MMF through the MA7 core to a 16-bit stereo WAV, or realtime playback.
 
@@ -84,7 +85,7 @@ Prints one JSON line, e.g.:
 - `fmt`: 4 = SMF, 1 = SMAF MMF
 - `end_callback`: 1 = SMF sequence-end reached; -1 = stopped by `maxsecs` first (always for MMF)
 
-## 2. Live MIDI / keyboard synth — `ma7\prototype\ma7live.exe`
+## 2. Live MIDI / keyboard synth - `ma7\prototype\ma7live.exe`
 
 Real-time synth: WinMM MIDI input → MA7 core → `waveOut` (48 kHz stereo 16-bit; configurable buffers, default 6 × 10 ms = 60 ms queue).
 
@@ -116,7 +117,7 @@ ma7live.exe --buffer-ms 20 --buffers 4      larger output queue (80 ms) if under
 
 Loopback test: run `ma7live.exe --no-keyboard` in one terminal and `python ma7\prototype\miditest.py` in another. `miditest.py` sends a fixed sequence to WinMM output device 2 (`Default Basic App Loopback` on this machine; edit the index in the script if yours differs): note on, CC7 0/127, bend max/center, program 40, sustain on, note off, sustain off, CC123. `ma7live.exe` logs `[on ] [off] [cc ] [bend] ...` as events arrive.
 
-## 3. Web GUI — `ma7\gui\serve.py`
+## 3. Web GUI - `ma7\gui\serve.py`
 
 ```
 python ma7\gui\serve.py 8765
@@ -131,7 +132,7 @@ Open http://127.0.0.1:8765/ .
 - Rendering calls `ma7player.exe`; results are cached in `ma7\gui\cache\` (generated at runtime, git-ignored) keyed by file mtime + parameters.
 - HTTP API: `/api/files`, `/api/info?file=`, `/api/render?file=&secs=&transpose=&volume=&seek=&rate=`, `/api/live`, `/wav/<name>`.
 
-## 4. Scripted live demo — `ma7\prototype\live4.exe`
+## 4. Scripted live demo - `ma7\prototype\live4.exe`
 
 ```
 live4.exe                       3 s scripted performance: C4 (piano) -> program 40 -> C4 (violin) -> G4 -> C-E-G chord -> quiet C4 vel 30
@@ -178,26 +179,33 @@ Run while `ma7live.exe` is running. Opens WinMM MIDI out device 2 and sends a fi
 | File | Size | Used by | Content / regenerate |
 |---|---|---|---|
 | `setup.bin` | 39,984 B | `ma7live`, `live4`, `livectl` | 19,992 Hw register writes replayed after engine init (from captured engine Load/Open/Standby traffic) |
-| `startblob.bin` | 680 B | `ma7live`, `live4`, `livectl` | 340 writes — port-4/port-3 start block (voice setup register map 0x31..0x38) |
+| `startblob.bin` | 680 B | `ma7live`, `live4`, `livectl` | 340 writes - port-4/port-3 start block (voice setup register map 0x31..0x38) |
 | `table.bin` | 180,224 B | `ma7live`, `live4` | 128 programs × 128 notes × 11 bytes voice parameters → `gen_table.exe` |
 | `drum.bin` | 1,408 B | `ma7live` | 128 notes × 11 bytes GM channel-9 drum voice parameters (notes 35..81) → `gen_table.exe drum.bin 0 0 0 127 9` |
 | `cctab.bin` | 33,024 B | `ma7live`, `livectl` | CC7→vol (128), CC10→pan (128), bend14→(b0,b1) (16,384×2) → `gen_cc.exe` |
 
 ## 7. Rebuilding
 
-Use a 32-bit MSYS2 build environment. Below commands are if running outside of MSYS2 (eg: Terminal):
+**You must use a 32-bit x86 compiler. 64-bit builds are not supported.** The engine DLLs are 32-bit x86 PE files, so a 64-bit executable cannot load them. CMake enforces this and stops with an error if `CMAKE_SIZEOF_VOID_P` is not 4 (i.e. if the compiler targets 64-bit). On x64 Windows the 32-bit executables run through WOW64.
+
+The executables are build outputs, not tracked in git (`*.exe` is git-ignored). CMake builds all harnesses from the repo root and writes them into `ma7\prototype\` so they sit next to the runtime data blobs and the GUI keeps finding them. Build out of source:
+
+MSYS2 mingw32 (recommended; run outside MSYS2 terminals via the bash wrapper):
 
 ```
-/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; gcc -O2 -o ma7player.exe ma7player.c -lwinmm -lm'
+/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re; cmake -S . -B build-mingw32 -G "MinGW Makefiles" && cmake --build build-mingw32'
 ```
 
-Link flags: `ma7live.c` and `ma7player.c` need `-lwinmm -lm`; all other `.c` files need `-lm`.
-
-Rebuild everything:
+Visual Studio x86 (from a normal Windows terminal in the repo root):
 
 ```
-/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; for f in *.c; do n=${f%.c}; libs="-lm"; { [ "$n" = ma7live ] || [ "$n" = ma7player ]; } && libs="-lwinmm -lm"; gcc -O2 -o $n.exe $f $libs; done'
+cmake -S . -B build
+cmake --build build --config Release
 ```
+
+The CMakeLists defaults the Visual Studio generator to the `Win32` platform when `-A` is not given, so `cmake -S . -B build` produces 32-bit x86 binaries. Passing `-A x64`, or using a 64-bit gcc, fails the 32-bit check. With MinGW, CMake links `winmm` for `ma7live` and `ma7player` and `m` for all harnesses; with MSVC, `winmm` is linked for those two targets and the CRT provides math functions.
+
+Build outputs: `ma7player.exe`, `ma7live.exe`, `live4.exe`, `livectl.exe`, `cbprobe.exe`, `render.exe`, `gen_table.exe`, `gen_cc.exe` in `ma7\prototype\`.
 
 ## 8. Known limitations
 

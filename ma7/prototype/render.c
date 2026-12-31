@@ -30,9 +30,9 @@ static void init_cfg(EmuCfg *c, int rate, int mode, int f0c) {
     c->f40 = 0xddd; c->f44 = 1;
 }
 
-typedef int (__stdcall *PFN_EmuInit)(int, EmuCfg*, void*, void*, void*, int);
-typedef int (__stdcall *PFN_EmuGenerate)(void*, int);
-typedef int (__stdcall *PFN_DevCtrlEx)(unsigned, int, void*);
+typedef int (__cdecl *PFN_EmuInit)(int, EmuCfg*, void*, void*, void*, int);
+typedef int (__cdecl *PFN_EmuGenerate)(void*, int);
+typedef int (__cdecl *PFN_DevCtrlEx)(unsigned, int, void*);
 typedef int (__cdecl *PFN_SetMode)(int);
 typedef int (__cdecl *PFN_MelLoad)(void*, int, int, int);
 typedef int (__cdecl *PFN_MelUnload)(int);

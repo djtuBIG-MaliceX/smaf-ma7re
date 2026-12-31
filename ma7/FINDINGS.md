@@ -227,11 +227,11 @@ Run: `python ma7/gui/serve.py 8765` → open `http://127.0.0.1:8765/`.
 * `ma7/FINDINGS.md` — this document.
 * `.work/` (untracked working area) — RE evidence in `.work/re/` (REA/IDA decompiles `ma7_player_dec*.txt/json`, `dec_*.json`, `mcpma7_procs.json`, `api_slots.json`, `api_wrappers.json`, Frida traces `trace_*.js`, `buslog_*.txt` captures), research harnesses in `.work/prototype/` (`buslog`, `getstream`, `getstream_fast`, `bench`, `live1..3`, `hwdbg`, `hwreplay`, `slotmap`, `dumpslots`, `probe1..12`), downloaded validation files (`.work/samples/dl_mmf/`, `dl_mid/`) and rendered WAVs.
 
-### Build (32-bit C via MSYS2)
+### Build (CMake from repo root; 32-bit x86 required)
 ```
-/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; gcc -O2 -o ma7player.exe ma7player.c -lwinmm -lm; gcc -O2 -o ma7live.exe ma7live.c -lwinmm -lm; gcc -O2 -o live4.exe live4.c -lm; gcc -O2 -o gen_table.exe gen_table.c; gcc -O2 -o gen_cc.exe gen_cc.c'
+/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re; cmake -S . -B build-mingw32 -G "MinGW Makefiles" && cmake --build build-mingw32'
 ```
-Runs on 64-bit Windows (32-bit PE); the tools resolve the engine directory by walking up from the executable to the repo root (where `M7_EmuSmw7.dll` + `M7_EmuHw.dll` live; see README for SHA-256). `render`/`buslog`/`probe10` also accept an optional `dir` override.
+Must use a 32-bit x86 compiler; 64-bit is not supported (CMake enforces `CMAKE_SIZEOF_VOID_P == 4`). Executables land in `ma7/prototype/` and are git-ignored (`*.exe`). Runs on 64-bit Windows (32-bit PE via WOW64); the tools resolve the engine directory by walking up from the executable to the repo root (where `M7_EmuSmw7.dll` + `M7_EmuHw.dll` live; see README for SHA-256). `render`/`buslog`/`probe10` also accept an optional `dir` override.
 
 ### Key engine addresses (M7_EmuSmw7.dll variant 0, ATS 2005, base 0x10000000)
 Singleton `0x10799e40`; Hw slot table `+0x2d8..+0x2f4` (Init, Terminate, Generate, GenerateEx, GetInfo, SetInfo, WriteReg, ReadReg). `Mapi` implementation slots at `singleton+0x100..` (Load=+0x124, OpenArgInit=+0x12c, Open=+0x130, Seek=+0x13c, Start=+0x140). Port-4 stream writer `0x10024610(buf,len)`; flush `0x1001a2c0`. SMF guards `0x1076715c/5d/5e`; melody slots `0x10767254 + i*0x2c`.
