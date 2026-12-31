@@ -10,7 +10,7 @@ Target: Yamaha ATS-MA7-SMAF 2005 install (`M7_EmuSmw7.dll` 2005-12-26, `M7_EmuHw
 | Play `.mmf` (SMAF) through MA7 emulation core | **Working** | `sample1/2.mmf` + **all 8 real `.mmf` files from `D:\Downloads`** render audio (30 s render peak 32767, rms 10k–14k); `ma7player.exe` |
 | Seek / transpose / volume control | **Working** | `Mapi_Melody_Seek(h, ms)`, `Mapi_Melody_Control(0x11110030 / 0x1111002c)` |
 | **Live MIDI input → MA7 core (polyphonic, velocity, program, CC7 volume, pitch bend, sustain, note-off)** | **Working** | `prototype/ma7live.exe` (WinMM MIDI-in + waveOut), `live4.c` demo; FFT: C4 261.9 / E4 331.0 / G4 392.9 Hz, chord 3 fundamentals; livectl/selftest: CC7=0 rms 2056→168, bend max +2 st 262.9→294.3 Hz; MIDI loopback log `[on ] [cc ] [bend] [prog] [sustain] [off] [cc123]` |
-| Player frontend CLI (auto SMF/MMF, WAV export, JSON stats, end detection) | **Working** | `prototype/ma7player.c` → `ma7player.exe` |
+| Player frontend CLI (auto SMF/MMF, WAV export, mode 1 realtime DirectSound, `--play`, `--help`, JSON stats, end detection, stereo pan) | **Working** | `prototype/ma7player.c` → `ma7player.exe` |
 | Real-world validation (`D:\Downloads`) | **Working** | 8/8 `.mmf` files (dl_mmf/) and 14/14 `.mid` files (dl_mid/) play through the MA7 core; SMF metadata parser handles up to 7972 notes / 16 channels |
 | Web GUI prototype (instruments, notes, keyboard, piano roll, channels, playback params) | **Working** | `gui/serve.py` + `gui/static/index.html`, verified in Chromium |
 | MMF note-level metadata parsing | **Not implemented** (engine playback works; metadata = title strings/chunk list) | — |
@@ -173,11 +173,13 @@ All note/voice parameters for (program, note) are deterministic; we probe them o
 
 ## 4. Player frontend prototype (delivered)
 
-`prototype/ma7player.exe` (32-bit C, ~8 KB source `ma7player.c`):
+`prototype/ma7player.exe` (32-bit C, source `ma7player.c`):
 ```
-ma7player <in.mid|in.mmf|in.spf|in.saf> <out.wav> [maxsecs=30] [transpose=0] [volume=127] [mode=0] [rate=48000] [start_ms=0]
+ma7player <in.mid|in.mmf|in.spf|in.saf> <out.wav> [maxsecs=30] [transpose=0] [volume=127] [mode=0] [rate=48000] [start_ms=0] [--play]
+ma7player --help
 ```
 * Auto-detects SMF (`MThd` → fmt 4) vs SMAF MMF (`MMMD` → fmt 1) vs extension; full Mapi init sequence above; seek/transpose/volume; **SMF** ends on end callback + 0.4 s tail, **MMF** renders fixed maxsecs (MMF callback code 0 is start/stop, not end — earlier 0.41 s truncation fixed); writes 16-bit stereo WAV; prints a JSON stats line (fmt, frames, seconds, peak, rms, end_callback, callbacks, ended).
+* **Mode 1 = realtime**: enables the engine's internal DirectSound thread (cfg.mode=1). `Mapi_EmuGenerate` is a no-op in that mode (export guard `[sing+0xa4] != 0`), so ma7player does not pull PCM and writes no WAV; it waits for the SMF end callback (+0.4 s tail) or `maxsecs` (MMF), prints `{"ok":true,...,"mode":1,"realtime":true,"seconds":...,"end_callback":...,"callbacks":...,"ended":...}` and exits via `TerminateProcess` (engine teardown after DirectSound playback can deadlock joining the DirectSound thread). `--play` in mode 0 plays the rendered PCM through WinMM `PlaySound` (SND_MEMORY|SND_ASYNC) before printing the JSON line.
 * Tested: `minimal.mid` 1.4 s peak 11149; `positive01.mid` (11 tracks, 1584 notes) 20 s peak 32767 rms 6632; `sample2.mmf` 3 s peak 32767 rms 10958; `103493.mmf` 5 s rms 12079; `cowbell.mid` seek 208.5 s gives audio; transpose/volume affect output (peak 20674 rms 3567 at +5/100 on positive01).
 * **Real files from `D:\Downloads`** (copied to `samples/dl_mmf/`, `samples/dl_mid/`): all 8 `.mmf` files (103493, 107831, 208430, 208458, 208459, 78830, 94449, GI_LY_B2) render audio (5 s rms 2851–14130; 30 s render of 103493 peak 32767 rms 14020). All 14 `.mid` files play; 12 are audible in the first 5 s (rms 792–7350), `dl11` (`04Orch.mid`, first note 2.17 s vel 1; 12 s render rms 7773) and `dl14` (`09NylonG.mid`, first note 6.19 s; 9 s render rms 870) audio starts later. SMF parser handles up to 7972 notes / 16 channels / 270 s files.
 
@@ -208,7 +210,7 @@ Run: `python ma7/gui/serve.py 8765` → open `http://127.0.0.1:8765/`.
 
 * `ma7/prototype/` (tracked)
   * `render.c/.exe` — first working MA7 offline renderer (basis of everything).
-  * `ma7player.c/.exe` — player CLI (auto format, seek, transpose, volume, end-detect, JSON stats).
+  * `ma7player.c/.exe` — player CLI (auto format, seek, transpose, volume, end-detect, JSON stats; mode 1 DirectSound realtime playback, `--play`, `--help`; stereo pan via `hw_stereo.h`).
   * `ma7live.c/.exe` — live MIDI-in/keyboard → MA7 synth (WinMM MIDI-in + waveOut; `--list`, `--midi-device N`, `--no-midi`, `--no-keyboard`, `--buffer-ms N`, `--buffers N`, `--selftest`).
   * `live4.c/.exe` — live-note injection scripted demo (uses table.bin/setup.bin/startblob.bin).
   * `gen_table.c/.exe` — tone/voice parameter prober (produces `table.bin`, 16 384 probes in ~7 s; `[out] [pmin] [pmax] [nmin] [nmax] [chan]` — `chan=9` writes compact 128×11 `drum.bin` for the GM ch9 drum kit).
@@ -225,7 +227,7 @@ Run: `python ma7/gui/serve.py 8765` → open `http://127.0.0.1:8765/`.
 
 ### Build (32-bit C via MSYS2)
 ```
-/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; gcc -O2 -o ma7player.exe ma7player.c -lm; gcc -O2 -o ma7live.exe ma7live.c -lwinmm -lm; gcc -O2 -o live4.exe live4.c -lm; gcc -O2 -o gen_table.exe gen_table.c; gcc -O2 -o gen_cc.exe gen_cc.c'
+/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; gcc -O2 -o ma7player.exe ma7player.c -lwinmm -lm; gcc -O2 -o ma7live.exe ma7live.c -lwinmm -lm; gcc -O2 -o live4.exe live4.c -lm; gcc -O2 -o gen_table.exe gen_table.c; gcc -O2 -o gen_cc.exe gen_cc.c'
 ```
 Runs on 64-bit Windows (32-bit PE); the tools resolve the engine directory by walking up from the executable to the repo root (where `M7_EmuSmw7.dll` + `M7_EmuHw.dll` live; see README for SHA-256). `render`/`buslog`/`probe10` also accept an optional `dir` override.
 

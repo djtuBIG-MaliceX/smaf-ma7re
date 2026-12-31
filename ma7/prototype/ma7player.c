@@ -3,6 +3,7 @@
  * Auto-detects SMF (MThd -> fmt 4) / SMAF MMF (MMMD -> fmt 1); renders PCM via Mapi_EmuGenerate (mode 0),
  * stops after the sequence-end callback plus a short tail, writes 16-bit stereo WAV, prints one JSON line. */
 #include <windows.h>
+#include <mmsystem.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -73,6 +74,38 @@ static void write_wav(const char *path, short *pcm, int frames, int rate) {
     memcpy(hdr+36, "data", 4); *(int*)(hdr+40) = frames*4;
     fwrite(hdr, 1, 44, f); fwrite(pcm, 4, frames, f); fclose(f);
 }
+static void print_help(const char *prog) {
+    printf("ma7player - Yamaha MA7 (SMAF/SMF emulation core) offline renderer / realtime player\n"
+           "\n"
+           "Usage: %s <in> <out.wav> [maxsecs=30] [transpose=0] [volume=127] [mode=0] [rate=48000] [seek_ms=0] [--play]\n"
+           "\n"
+           "Positional arguments:\n"
+           "  <in>        input file: .mid/.smf (auto-detected SMF), .mmf (MMMD SMAF), .spf (fmt 13), .saf (fmt 14)\n"
+           "  <out.wav>   output WAV path, 16-bit stereo (written in mode 0 only; ignored in mode 1)\n"
+           "  maxsecs     render/playback limit in seconds (default 30; SMF stops 0.4 s after sequence-end callback)\n"
+           "  transpose   key shift in semitones -12..12 (default 0; Mapi_Melody_Control 0x11110030)\n"
+           "  volume      master volume 0..127 (default 127; Mapi_Melody_Control 0x1111002c)\n"
+           "  mode        0 = offline render via Mapi_EmuGenerate into <out.wav> (default)\n"
+           "              1 = realtime playback through the engine's internal DirectSound thread (no WAV output;\n"
+           "                  audio goes to the default DirectSound device, process exits after end/maxsecs)\n"
+           "  rate        engine sample rate: 22050, 32000, 44100 or 48000 (default 48000; also scales the FM synth)\n"
+           "  seek_ms     start offset in ms (Mapi_Melody_Seek, default 0; SMF/MMF)\n"
+           "\n"
+           "Options:\n"
+           "  --play      after rendering (mode 0) play the result in realtime through the default WinMM device\n"
+           "  -h, --help  show this help and exit\n"
+           "\n"
+           "Prints one JSON line. Mode 0: ok/fmt/rate/frames/seconds/peak/rms/end_callback/callbacks/ended.\n"
+           "Mode 1: ok/fmt/rate/mode/realtime/seconds/end_callback/callbacks/ended.\n"
+           "  end_callback: 1 = SMF sequence end reached; -1 = stopped by maxsecs (always for MMF).\n"
+           "\n"
+           "Examples:\n"
+           "  %s ma7\\samples\\sample2.mmf out.wav 10\n"
+           "  %s ma7\\samples\\pan127.mid out.wav 5 0 127 0 48000\n"
+           "  %s ma7\\samples\\sample2.mmf out.wav 10 0 127 1\n"
+           "  %s ma7\\samples\\positive01.mid out.wav 20 --play\n",
+           prog, prog, prog, prog, prog);
+}
 static void set_engine_dir(void) {
     char exe[MAX_PATH] = {0}, dir[MAX_PATH] = {0};
     if (GetModuleFileNameA(NULL, exe, MAX_PATH)) {
@@ -91,16 +124,25 @@ static void set_engine_dir(void) {
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    if (argc < 3) { printf("usage: ma7player <in> <out.wav> [maxsecs] [transpose] [volume] [mode] [rate]\n"); return 2; }
+    int play = 0;
+    const char *pos[8]; int npos = 0;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) { print_help(argv[0]); return 0; }
+        if (!strcmp(argv[i], "--play")) { play = 1; continue; }
+        if (argv[i][0] == '-' && argv[i][1] == '-') { printf("{\"error\":\"unknown option %s (try --help)\"}\n", argv[i]); return 2; }
+        if (npos < 8) pos[npos++] = argv[i];
+    }
+    if (npos < 2) { printf("usage: ma7player <in> <out.wav> [maxsecs] [transpose] [volume] [mode] [rate] [seek_ms] [--play]  (--help for details)\n"); return 2; }
     char inAbs[MAX_PATH], outAbs[MAX_PATH];
-    const char *file = argv[1], *out = argv[2];
-    { char tmp[MAX_PATH]; GetFullPathNameA(argv[1], MAX_PATH, inAbs, NULL); file = inAbs; GetFullPathNameA(argv[2], MAX_PATH, outAbs, NULL); out = outAbs; (void)tmp; }
-    double maxsecs = argc > 3 ? atof(argv[3]) : 30.0;
-    int transpose = argc > 4 ? atoi(argv[4]) : 0;
-    int volume = argc > 5 ? atoi(argv[5]) : 127;
-    int mode = argc > 6 ? atoi(argv[6]) : 0;
-    int rate = argc > 7 ? atoi(argv[7]) : 48000;
-    int start_tick = argc > 8 ? atoi(argv[8]) : 0;
+    const char *file = pos[0], *out = pos[1];
+    { char tmp[MAX_PATH]; GetFullPathNameA(pos[0], MAX_PATH, inAbs, NULL); file = inAbs; GetFullPathNameA(pos[1], MAX_PATH, outAbs, NULL); out = outAbs; (void)tmp; }
+    double maxsecs = npos > 2 ? atof(pos[2]) : 30.0;
+    int transpose = npos > 3 ? atoi(pos[3]) : 0;
+    int volume = npos > 4 ? atoi(pos[4]) : 127;
+    int mode = npos > 5 ? atoi(pos[5]) : 0;
+    int rate = npos > 6 ? atoi(pos[6]) : 48000;
+    int start_tick = npos > 7 ? atoi(pos[7]) : 0;
+    if (mode != 0 && mode != 1) { printf("{\"error\":\"unsupported mode %d (0=offline WAV, 1=realtime DirectSound)\"}\n", mode); return 2; }
     if (transpose < -12) transpose = -12; if (transpose > 12) transpose = 12;
     if (volume < 0) volume = 0; if (volume > 127) volume = 127;
     set_engine_dir();
@@ -129,7 +171,9 @@ int main(int argc, char **argv) {
     int fmt = detect_fmt(file, buf, len); g_fmt = fmt;
     EmuCfg cfg; init_cfg(&cfg, rate, mode, 0);
     int r = pEmuInit(1, &cfg, 0, 0, 0, 0); if (r) { printf("{\"error\":\"EmuInitialize %d\"}\n", r); return 1; }
-    r = pInit(); if (r) { printf("{\"error\":\"Initialize %d\"}\n", r); return 1; }
+    if (mode == 1) { for (int k = 0; k < 10; k++) { r = pInit(); if (r == 0) break; Sleep(100); } }
+    else r = pInit();
+    if (r) { printf("{\"error\":\"Initialize %d\"}\n", r); return 1; }
     { unsigned char v9[4]={0,0,0,0}; int v10=2, v11=0;
       pDevCtrl(0x10000,0,0); pDevCtrl(0x10010,0,v9); pDevCtrl(0x10010,2,v9); pDevCtrl(0x10010,1,v9);
       pDevCtrl(0x10018,0,&v10); pDevCtrl(0x1001A,0,&v11); pDevCtrl(0x10018,1,&v10); pDevCtrl(0x1001A,1,&v11); }
@@ -150,6 +194,25 @@ int main(int argc, char **argv) {
     r = pStart(hMel);
     if (r < 0) { printf("{\"error\":\"Melody_Start %d\"}\n", r); return 1; }
     { int v = volume; pControl(hMel, 0x1111002c, &v); }
+    if (mode == 1) {
+        /* Mode 1: engine's internal DirectSound thread drives Hw_GenerateEx itself; Mapi_EmuGenerate is a no-op
+           and returns no PCM. Wait for the SMF end callback (+0.4 s tail) or maxsecs (MMF has no end callback). */
+        DWORD64 t0 = GetTickCount64(), end_t = 0;
+        for (;;) {
+            Sleep(10);
+            DWORD64 now = GetTickCount64();
+            if (g_end_seen && !end_t) end_t = now;
+            if (end_t && now - end_t >= 400) break;
+            if (now - t0 >= (DWORD64)(maxsecs * 1000.0)) break;
+        }
+        double elapsed = (GetTickCount64() - t0) / 1000.0;
+        printf("{\"ok\":true,\"fmt\":%d,\"rate\":%d,\"mode\":1,\"realtime\":true,\"seconds\":%.3f,\"end_callback\":%d,\"callbacks\":%d,\"ended\":%s}\n",
+               fmt, rate, elapsed, g_end_code, g_callbacks, g_end_seen ? "true" : "false");
+        fflush(stdout);
+        /* Engine teardown after DirectSound playback can deadlock joining the DirectSound thread; exit directly. */
+        TerminateProcess(GetCurrentProcess(), 0);
+        return 0;
+    }
     int chunk = rate / 100;
     int maxframes = (int)(maxsecs * rate);
     int cap = maxframes + chunk, frames = 0;
@@ -171,6 +234,24 @@ int main(int argc, char **argv) {
     int peak = 0; double sumsq = 0;
     for (int i = 0; i < frames * 2; i++) { int v = pcm[i]; int a = v < 0 ? -v : v; if (a > peak) peak = a; sumsq += (double)v * v; }
     write_wav(out, pcm, frames, rate);
+    if (play && frames > 0) {
+        /* --play: play the rendered PCM in realtime through the default WinMM output device. */
+        size_t pcmbytes = (size_t)frames * 4;
+        unsigned char *wav = (unsigned char*)malloc(44 + pcmbytes);
+        if (wav) {
+            memset(wav, 0, 44);
+            memcpy(wav, "RIFF", 4); *(int*)(wav + 4) = (int)(36 + pcmbytes); memcpy(wav + 8, "WAVEfmt ", 8);
+            *(int*)(wav + 16) = 16; *(short*)(wav + 20) = 1; *(short*)(wav + 22) = 2;
+            *(int*)(wav + 24) = rate; *(int*)(wav + 28) = rate * 4; *(short*)(wav + 32) = 4; *(short*)(wav + 34) = 16;
+            memcpy(wav + 36, "data", 4); *(int*)(wav + 40) = (int)pcmbytes;
+            memcpy(wav + 44, pcm, pcmbytes);
+            if (PlaySoundA((LPCSTR)wav, NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT)) {
+                Sleep((DWORD)(frames * 1000.0 / rate) + 150);
+                PlaySoundA(NULL, NULL, 0);
+            }
+            free(wav);
+        }
+    }
     printf("{\"ok\":true,\"fmt\":%d,\"rate\":%d,\"frames\":%d,\"seconds\":%.3f,\"peak\":%d,\"rms\":%.1f,\"end_callback\":%d,\"callbacks\":%d,\"ended\":%s}\n",
            fmt, rate, frames, frames / (double)rate, peak, sqrt(sumsq / (frames ? frames * 2.0 : 1.0)), g_end_code, g_callbacks, end_frame >= 0 ? "true" : "false");
     pStop(hMel); pClose(hMel); pUnload(hMel); pTerm(); pEmuTerm();

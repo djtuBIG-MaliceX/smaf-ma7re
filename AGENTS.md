@@ -30,7 +30,7 @@ AGENTS.md                      this guide
 ma7/
   FINDINGS.md                  full RE write-up, register map, evidence, frontend plan
   prototype/
-    ma7player.c/.exe           SMF/MMF → WAV player CLI (JSON stats)
+    ma7player.c/.exe           SMF/MMF player CLI: offline WAV render / mode 1 DirectSound realtime / --play / --help (JSON stats)
     ma7live.c/.exe             live MIDI/keyboard synth (waveOut, 32 voices)
     live4.c/.exe               scripted live-note injection demo (used by GUI /api/live)
     livectl.c/.exe             CC7/pan/bend/note-off verification renderer
@@ -52,17 +52,19 @@ ma7/
 ## Build
 
 ```bash
-/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; for f in *.c; do n=${f%.c}; libs="-lm"; [ "$n" = ma7live ] && libs="-lwinmm -lm"; gcc -O2 -o $n.exe $f $libs; done'
+/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; for f in *.c; do n=${f%.c}; libs="-lm"; { [ "$n" = ma7live ] || [ "$n" = ma7player ]; } && libs="-lwinmm -lm"; gcc -O2 -o $n.exe $f $libs; done'
 ```
 
-- `ma7live.c` needs `-lwinmm -lm`; all other `.c` files need `-lm`.
-- Single file: `gcc -O2 -o ma7player.exe ma7player.c -lm`.
+- `ma7live.c` and `ma7player.c` need `-lwinmm -lm`; all other `.c` files need `-lm`.
+- Single file: `gcc -O2 -o ma7player.exe ma7player.c -lwinmm -lm`.
 
 ## Smoke verification (run from repo root; the two root DLLs are required)
 
 | Command | Expected |
 |---|---|
+| `ma7/prototype/ma7player.exe --help` | usage text: positional args, `--play`, mode 0/1, `rate` 22050/32000/44100/48000 |
 | `ma7/prototype/ma7player.exe ma7/samples/minimal.mid out.wav 5 0 127` | JSON: `ok:true, fmt:4, frames:67200, seconds:1.4, peak:10417, rms:2007.4, end_callback:1, ended:true` |
+| `ma7/prototype/ma7player.exe ma7/samples/pan127.mid out.wav 2 0 127 1` | mode 1 realtime (DirectSound thread, no WAV): JSON `ok:true, fmt:4, rate:48000, mode:1, realtime:true, seconds≈1.9, end_callback:1, ended:true` |
 | `ma7/prototype/ma7player.exe ma7/samples/sample2.mmf out.wav 2 0 127` | `fmt:1, frames:96000, peak:31361, rms≈7340, end_callback:-1` (MMF renders full maxsecs) |
 | `ma7/prototype/ma7live.exe --list` | `MIDI input devices: 6` + indexed names (`[0] Default Basic App Loopback`, ...) |
 | `ma7/prototype/ma7live.exe --selftest` | `selftest rms=1512.0 peak=12415`, writes `ma7/prototype/live_selftest.wav` |

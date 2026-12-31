@@ -48,10 +48,11 @@ All examples below assume the current directory is the repo root (`D:\Projects\O
 
 ## 1. Player CLI — `ma7\prototype\ma7player.exe`
 
-Offline render of a Standard MIDI File or SMAF MMF through the MA7 core to a 16-bit stereo WAV.
+Offline render of a Standard MIDI File or SMAF MMF through the MA7 core to a 16-bit stereo WAV, or realtime playback.
 
 ```
-ma7player.exe <in.mid|.mmf|.spf|.saf> <out.wav> [maxsecs=30] [transpose=0] [volume=127] [mode=0] [rate=48000] [seek_ms=0]
+ma7player.exe <in.mid|.mmf|.spf|.saf> <out.wav> [maxsecs=30] [transpose=0] [volume=127] [mode=0] [rate=48000] [seek_ms=0] [--play]
+ma7player.exe --help
 ```
 
 | Arg | Meaning |
@@ -61,9 +62,11 @@ ma7player.exe <in.mid|.mmf|.spf|.saf> <out.wav> [maxsecs=30] [transpose=0] [volu
 | `maxsecs` | max render length. SMF stops at the engine end callback + 0.4 s tail; MMF renders the full `maxsecs` (engine callback code 0 fires at start/stop, not at MMF end) |
 | `transpose` | -12..+12 semitones (clamped) |
 | `volume` | 0..127 (clamped), engine master volume |
-| `mode` | 0 = offline PCM pull via `Mapi_EmuGenerate` (default; use for WAV); 1/0x81 = engine internal DirectSound output |
-| `rate` | sample rate in Hz (default 48000) |
+| `mode` | 0 = offline PCM pull via `Mapi_EmuGenerate` → WAV (default); 1 = realtime playback through the engine's internal DirectSound thread (no WAV written; waits for SMF end + 0.4 s tail or `maxsecs`, then exits) |
+| `rate` | sample rate in Hz: 22050, 32000, 44100, 48000 (default 48000; also scales the internal FM synth) |
 | `seek_ms` | optional start position in milliseconds (`Mapi_Melody_Seek`) |
+| `--play` | after rendering (mode 0) also play the WAV in realtime through the default WinMM output device |
+| `-h, --help` | detailed usage text |
 
 Examples:
 
@@ -71,6 +74,8 @@ Examples:
 ma7\prototype\ma7player.exe ma7\samples\positive01.mid out.wav 30 0 127
 ma7\prototype\ma7player.exe ma7\samples\sample2.mmf out2.wav 10
 ma7\prototype\ma7player.exe ma7\samples\cowbell.mid out3.wav 5 0 127 0 48000 208500   (seek 208.5 s)
+ma7\prototype\ma7player.exe ma7\samples\sample2.mmf out2.wav 10 0 127 1              (mode 1 realtime via DirectSound)
+ma7\prototype\ma7player.exe ma7\samples\positive01.mid out.wav 20 --play            (render + play via WinMM)
 ```
 
 Prints one JSON line, e.g.:
@@ -182,13 +187,12 @@ Run while `ma7live.exe` is running. Opens WinMM MIDI out device 2 and sends a fi
 Use the MSYS2 32-bit wrapper (direct `mingw32/bin/gcc.exe` fails):
 
 ```
-/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; gcc -O2 -o ma7player.exe ma7player.c -lm'
+/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; gcc -O2 -o ma7player.exe ma7player.c -lwinmm -lm'
 ```
-
-Link flags: `ma7live.c` needs `-lwinmm -lm`; all other `.c` files need `-lm`. Rebuild everything:
+Link flags: `ma7live.c` and `ma7player.c` need `-lwinmm -lm`; all other `.c` files need `-lm`. Rebuild everything:
 
 ```
-/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; for f in *.c; do n=${f%.c}; libs="-lm"; [ "$n" = ma7live ] && libs="-lwinmm -lm"; gcc -O2 -o $n.exe $f $libs; done'
+/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; for f in *.c; do n=${f%.c}; libs="-lm"; { [ "$n" = ma7live ] || [ "$n" = ma7player ]; } && libs="-lwinmm -lm"; gcc -O2 -o $n.exe $f $libs; done'
 ```
 
 ## 8. Untracked working area (`.work/`)
