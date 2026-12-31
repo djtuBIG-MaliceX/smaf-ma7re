@@ -4,7 +4,8 @@
  *        ma7live.exe --selftest        offline scripted test, writes live_selftest.wav, exits
  *   default  : opens WinMM MIDI input device 0 (if present) and PC keyboard fallback, streams realtime audio via waveOut.
  * Keyboard: Z S X D C V G B H N J M = C4..B4, Q 2 W 3 E R 5 T 6 Y 7 U = C5..B5, ESC quits.
- * MIDI in : Note On/Off, Program Change (uses probed (program,note) voice table); CC7/CC10/bend/CC64/CC123 supported. */
+ * MIDI in : Note On/Off, Program Change (uses probed (program,note) voice table); all CCs the engine's SMF warp maps
+ *           (CC1/7/10/11/64/71/74/90/91/93/121 + all-notes-off), pitch bend. Every channel writes its own cast strip. */
 #include <windows.h>
 #include <mmsystem.h>
 #include <stdio.h>
@@ -67,6 +68,16 @@ static int drum_ok = 0;
 static unsigned char cctab[128 + 128 + 16384 * 2];  /* 0..127: cc7->reg0x0c, 128..255: cc10->reg0x0d, 256..: bend14 -> (reg0x10,reg0x11) */
 static int chunk_prog[16];
 static int sustain[16];
+static int ch_cc7[16], ch_cc11[16];   /* engine channel state: volume CC7 (default 100) and expression CC11 (default 127) */
+/* engine CC90/91/93 (X=0x17/0x15/0x16 send level) 7-bit -> 5-bit table, probed from the engine's own SMF warp */
+static const unsigned char cc_send[128] = {
+ 0, 2, 4, 5, 5, 6, 7, 7, 8, 8, 9, 9, 9,10,10,11,11,11,12,12,12,13,13,13,13,14,14,14,15,15,15,15,
+16,16,16,16,17,17,17,17,17,18,18,18,18,19,19,19,19,19,20,20,20,20,20,21,21,21,21,21,21,22,22,22,
+22,22,23,23,23,23,23,23,24,24,24,24,24,24,25,25,25,25,25,25,25,26,26,26,26,26,26,27,27,27,27,27,
+27,27,28,28,28,28,28,28,28,29,29,29,29,29,29,29,29,30,30,30,30,30,30,30,30,31,31,31,31,31,31,31 };
+static int g_reverb = -1;   /* --reverb N override (0..127); -1 keeps setup.bin default */
+static void live_pitch_bend(int ch, int bend14);
+static void live_all_notes_off(void);
 static unsigned char *read_file(const char *name, int *plen) {
     init_g_dir();
     char path[512]; snprintf(path, sizeof path, "%s%s", g_dir, name);
@@ -112,6 +123,15 @@ static int live_init(void) {
     int blen = 0; unsigned char *bb = read_file("startblob.bin", &blen);
     if (bb) { replay_blob(bb, blen); free(bb); }
     hw_stereo_fix(); /* switch strips from direct-route/3D bus to stereo pan path */
+    for (int i = 0; i < 16; i++) { ch_cc7[i] = 100; ch_cc11[i] = 127; }  /* engine defaults (setup.bin strip vol 0xbd = cctab[100]) */
+    if (g_reverb >= 0) {  /* --reverb N: override initial reverb send (CC91) on all 16 strips */
+        for (int s = 0; s < 16; s++) {
+            unsigned char out[8]; int n = 0;
+            out[n++] = 0x80; out[n++] = 0x8b; out[n++] = (unsigned char)(0x80 | (s & 0x0f));
+            out[n++] = 0x80; out[n++] = 0x95; out[n++] = (unsigned char)(0x80 | (cc_send[g_reverb & 127] << 2));
+            pPort4(out, n);
+        }
+    }
     return 0;
 }
 /* Engine voice bytes for (channel, program, note). GM channel 9 uses the program-independent drum map
@@ -150,7 +170,11 @@ static void live_note_on(int ch, int note, int vel) {
     out[n++] = 0x80; out[n++] = 0x80; out[n++] = (unsigned char)((r[0] & 0xc0) | v);
     out[n++] = 0x80; out[n++] = 0x8a; out[n++] = 0x90;
     out[n++] = 0x80; out[n++] = 0x81;
-    for (int i = 1; i <= 9; i++) out[n++] = (i == 6) ? (unsigned char)(vel & 127) : r[i];
+    /* voice reg 9 (X=0x09) = channel byte: low 6 bits select the cast strip (TableA) used for pan/volume/sends/bend
+     * (Hw 0x1002f100 writes strip index to voice[0x1a0e]); bit6=0x40 for melodic channels, 0x09 for the drum kit.
+     * table.bin/drum.bin were probed on a single SMF channel so r[9] must be rebuilt with the real channel here. */
+    unsigned char cbyte = (unsigned char)((r[9] & 0xc0) | (ch & 0x0f));
+    for (int i = 1; i <= 9; i++) out[n++] = (i == 6) ? (unsigned char)(vel & 127) : (i == 9 ? cbyte : r[i]);
     out[n++] = 0xc0;
     pPort4(out, n);
 }
@@ -179,17 +203,50 @@ static void live_sustain(int ch, int on) {
             if (voices[v].used && voices[v].ch == ch && voices[v].pending_off) voice_release(v);
     }
 }
-static void live_set_volume(int ch, int cc7) {
+/* select cast strip ch and write one strip register (X, payload; payload's bit7 terminates the port-4 run) */
+static void live_strip_write(int ch, int X, unsigned char payload) {
     unsigned char out[8]; int n = 0;
-    out[n++] = 0x80; out[n++] = 0x8b; out[n++] = (unsigned char)(ch & 0x3f); out[n++] = cctab[cc7 & 127];
+    out[n++] = 0x80; out[n++] = 0x8b; out[n++] = (unsigned char)(0x80 | (ch & 0x0f));
+    out[n++] = 0x80; out[n++] = (unsigned char)(0x80 | X); out[n++] = payload;
     pPort4(out, n);
 }
+/* engine combines CC7 and CC11 into one strip volume byte: cctab[(cc7*cc11)/127], defaults cc7=100/cc11=127 */
+static void live_update_volume(int ch) {
+    int idx = (ch_cc7[ch & 15] * ch_cc11[ch & 15]) / 127; if (idx < 0) idx = 0; if (idx > 127) idx = 127;
+    live_strip_write(ch, 0x0c, cctab[idx]);
+}
+static void live_set_volume(int ch, int cc7) { ch &= 15; int v = cc7 & 127; if (v < 0) v = 0; ch_cc7[ch] = v; live_update_volume(ch); }
 static void live_set_pan(int ch, int cc10) {
     /* register encoding verified from engine capture; note: default Hw routing keeps L==R in this emulator build */
-    unsigned char out[12]; int n = 0;
-    out[n++] = 0x80; out[n++] = 0x8b; out[n++] = (unsigned char)(0x80 | (ch & 0x3f));
-    out[n++] = 0x80; out[n++] = 0x8d; out[n++] = cctab[128 + (cc10 & 127)];
-    pPort4(out, n);
+    live_strip_write(ch, 0x0d, cctab[128 + (cc10 & 127)]);
+}
+static void live_cc(int ch, int cc, int val) {
+    ch &= 15; int v = val & 127;
+    switch (cc) {
+    case 1:  /* modulation: engine maps 1..31->1, 32..63->2, 64..95->4, 96..127->6, 0->0 */
+        live_strip_write(ch, 0x0f, (unsigned char)(v == 0 ? 0x80 : (v >= 32 ? (0x80 | ((v >> 5) << 1)) : 0x81)));
+        break;
+    case 7:  live_set_volume(ch, v); break;
+    case 10: live_set_pan(ch, v); break;
+    case 11: ch_cc11[ch] = v; live_update_volume(ch); break;
+    case 64: live_sustain(ch, v >= 64); live_strip_write(ch, 0x0e, (unsigned char)(0x90 | (v >= 64))); break;
+    case 71: live_strip_write(ch, 0x12, (unsigned char)(0x80 | ((v & 0x7e) ^ 0x40))); break;
+    case 74: live_strip_write(ch, 0x13, (unsigned char)(0x80 | (v ^ 0x40))); break;
+    case 90: live_strip_write(ch, 0x17, (unsigned char)(0x80 | (cc_send[v] << 2))); break;   /* dry/main send */
+    case 91: live_strip_write(ch, 0x15, (unsigned char)(0x80 | (cc_send[v] << 2))); break;   /* reverb send */
+    case 93: live_strip_write(ch, 0x16, (unsigned char)(0x80 | (cc_send[v] << 2))); break;   /* chorus send */
+    case 121:  /* reset all controllers (engine sequence): vol, mod, sustain, bend center, vol */
+        ch_cc7[ch] = 100; ch_cc11[ch] = 127; live_update_volume(ch);
+        live_strip_write(ch, 0x0f, 0x80);
+        live_sustain(ch, 0); live_strip_write(ch, 0x0e, 0x90);
+        live_pitch_bend(ch, 8192);
+        break;
+    case 120: case 123:  /* all sound off / all notes off */
+        for (int i = 0; i < 16; i++) sustain[i] = 0;
+        live_all_notes_off();
+        break;
+    default: break;  /* CC0/32 bank select etc.: engine ignores these for strip state */
+    }
 }
 static void live_pitch_bend(int ch, int bend14) {
     if (bend14 < 0) bend14 = 0; if (bend14 > 16383) bend14 = 16383;
@@ -212,10 +269,9 @@ static void midi_message(unsigned char st, unsigned char a, unsigned char b) {
         live_pitch_bend(ch, bend14); printf("[bend] ch%d %d\n", ch + 1, bend14);
     }
     else if (hi == 0xb0) {
-        if (a == 123 || a == 120) { for (int i=0;i<16;i++) sustain[i]=0; live_all_notes_off(); printf("[cc ] ch%d all-notes-off(%d)\n", ch + 1, a); }
-        else if (a == 7) { live_set_volume(ch, b); printf("[cc ] ch%d vol %d\n", ch + 1, b); }
-        else if (a == 10) { live_set_pan(ch, b); printf("[cc ] ch%d pan %d\n", ch + 1, b); }
-        else if (a == 64) { live_sustain(ch, b >= 64); printf("[cc ] ch%d sustain %d\n", ch + 1, b >= 64); }
+        live_cc(ch, a, b);
+        if (a == 123 || a == 120) printf("[cc ] ch%d all-notes-off(%d)\n", ch + 1, a);
+        else printf("[cc ] ch%d cc%d %d\n", ch + 1, a, b);
     }
 }
 /* ---- MIDI input ring ---- */
@@ -253,6 +309,7 @@ static void print_usage(const char *prog) {
            "  --no-keyboard, -K     disable PC/QWERTY keyboard note input (ESC still quits)\n"
            "  --buffer-ms N         waveOut buffer size in ms (default 10, range 4..250)\n"
            "  --buffers N           queued waveOut buffers (default 6, range 2..32)\n"
+           "  --reverb N            initial per-channel reverb send (CC91), 0..127 (0 = dry; default: setup.bin value ~17/31)\n"
            "  --help, -h            show this help\n"
            "Output queue = buffer-ms x buffers (+ one generation block).\n", prog);
 }
@@ -271,6 +328,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     int selftest = 0, list_only = 0, no_midi = 0, no_keyboard = 0, midi_dev = 0, midi_dev_set = 0;
     int buf_ms = 10, nbuf = 6;
+    int reverb = -1;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         if (!strcmp(a, "--selftest")) selftest = 1;
@@ -289,6 +347,11 @@ int main(int argc, char **argv) {
             if (i + 1 >= argc) { printf("missing value for %s\n", a); return 2; }
             nbuf = atoi(argv[++i]);
         }
+        else if (!strcmp(a, "--reverb")) {
+            if (i + 1 >= argc) { printf("missing value for %s\n", a); return 2; }
+            reverb = atoi(argv[++i]);
+            if (reverb < 0 || reverb > 127) { printf("--reverb must be 0..127\n"); return 2; }
+        }
         else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { print_usage(argv[0]); return 0; }
         else { printf("unknown argument: %s\n", a); print_usage(argv[0]); return 2; }
     }
@@ -297,6 +360,7 @@ int main(int argc, char **argv) {
     if (buf_ms > 250) buf_ms = 250;
     if (nbuf < 2) nbuf = 2;
     if (nbuf > 32) nbuf = 32;
+    g_reverb = reverb;
     if (!selftest) chunk = rate * buf_ms / 1000;
     if (chunk < 64) chunk = 64;
     int r = live_init();
@@ -325,7 +389,7 @@ int main(int argc, char **argv) {
                 if (ev[ei].ty==0) live_note_on(ev[ei].ch, ev[ei].a, ev[ei].b);
                 else if (ev[ei].ty==1) live_note_off(ev[ei].ch, ev[ei].a);
                 else if (ev[ei].ty==2) live_set_program(ev[ei].ch, ev[ei].a);
-                else if (ev[ei].ty==5) live_set_volume(ev[ei].ch, ev[ei].b);
+                else if (ev[ei].ty==5) live_cc(ev[ei].ch, 7, ev[ei].b);
                 else if (ev[ei].ty==6) live_pitch_bend(ev[ei].ch, ev[ei].a);
                 ei++;
             }

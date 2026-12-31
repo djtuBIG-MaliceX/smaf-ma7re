@@ -96,6 +96,7 @@ ma7live.exe [options]
   --no-keyboard, -K       disable PC/QWERTY keyboard note input (ESC still quits)
   --buffer-ms N           waveOut buffer size in ms (default 10, range 4..250)
   --buffers N             queued waveOut buffers (default 6, range 2..32)
+  --reverb N              initial per-channel reverb send (CC91), 0..127 (0 = dry; default: setup.bin value 0xc4 ≈ 17/31)
   --selftest              offline scripted test; writes ma7\prototype\live_selftest.wav; prints "selftest rms=... peak=..."
   --help, -h              show options
 ```
@@ -109,7 +110,7 @@ ma7live.exe --buffer-ms 20 --buffers 4      larger output queue (80 ms) if under
 ```
 
 - QWERTY keys: `Z S X D C V G B H N J M` = C4..B4; `Q 2 W 3 E R 5 T 6 Y 7 U` = C5..B5; `ESC` quits (always). `--no-keyboard` disables the 24 note keys only.
-- MIDI messages handled: Note On/Off (velocity), Program Change, CC7 volume, CC10 pan (stereo L/R pan, after `hw_stereo.h` routing fix), Pitch Bend (±2 semitones), CC64 sustain, CC120/123 all-notes-off. GM channel 9 (MIDI ch10) uses the engine-probed drum map `drum.bin` (program-independent, notes 35..81; out-of-range notes ignored).
+- MIDI messages handled: Note On/Off (velocity), Program Change, Pitch Bend (±2 semitones, all channels), CC7 volume, CC10 pan (stereo L/R pan, after `hw_stereo.h` routing fix), CC11 expression (combined with CC7 like the engine), CC1 modulation, CC64 sustain, CC71/CC74, CC90/CC91/CC93 sends (dry / reverb / chorus), CC121 reset-all-controllers, CC120/123 all-notes-off. Every channel writes its own cast strip (voice reg 9 channel byte is rebuilt per MIDI channel). GM channel 9 (MIDI ch10) uses the engine-probed drum map `drum.bin` (program-independent, notes 35..81; out-of-range notes ignored).
 - Output queue = `buffer-ms × buffers` (+ one generation block). The audio loop wakes at 1 ms (`timeBeginPeriod(1)`, `THREAD_PRIORITY_HIGHEST`); on exit it prints `audio: N buffers x M ms (...), underruns=K, write_fail=W`. `K > 0` means raise `--buffer-ms` or `--buffers`.
 - Reads `setup.bin`, `startblob.bin`, `table.bin`, `drum.bin`, `cctab.bin` from its own folder (`ma7\prototype\`), resolved from the exe path.
 
@@ -208,6 +209,6 @@ Link flags: `ma7live.c` and `ma7player.c` need `-lwinmm -lm`; all other `.c` fil
 
 - MMF note-level metadata is not parsed (engine plays MMF fine; GUI shows chunk/title metadata only).
 - CC10 pan is audible in stereo after the `hw_stereo.h` routing fix (the engine's default direct-route/3D bus channel setup folds output to mono; see FINDINGS §6).
-- Not implemented: CC1 mod wheel, CC91/93 reverb/chorus, aftertouch, portamento. GM channel 9 drums use `drum.bin` (engine-probed, program-independent; notes 35..81, silent outside the GM drum range).
+- Not implemented: aftertouch, portamento, RPN/NRPN, SysEx. GM channel 9 drums use `drum.bin` (engine-probed, program-independent; notes 35..81, silent outside the GM drum range).
 - Engine allows only one SMF melody slot at a time.
-- `ma7live` engine sample rate is fixed at 48 kHz (blobs probed at 48 kHz); MIDI/audio device and buffering are runtime CLI options (`--midi-device`, `--no-midi`, `--no-keyboard`, `--buffer-ms`, `--buffers`).
+- `ma7live` engine sample rate is fixed at 48 kHz (blobs probed at 48 kHz); MIDI/audio device, buffering and the initial reverb send are runtime CLI options (`--midi-device`, `--no-midi`, `--no-keyboard`, `--buffer-ms`, `--buffers`, `--reverb`). Default reverb send comes from `setup.bin` strip init (0xc4 → 17/31); `--reverb 0` gives a dry mix.
