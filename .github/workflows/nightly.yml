@@ -76,6 +76,9 @@ jobs:
             throw "unexpected missing-engine result (exit $rc): $out"
           }
           if (Test-Path no_engine.wav) { Remove-Item no_engine.wav }
+          # GitHub's pwsh wrapper exits with the last native $LASTEXITCODE; the
+          # expected missing-DLL run above returned 1, so force a successful exit.
+          exit 0
 
       - name: Test GUI metadata parser (no engine required)
         run: |
@@ -134,7 +137,8 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW32
-          update: false
+          suppress-deprecation-warnings: msystem-mingw32
+          update: true
           install: mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-make
 
       - name: Configure and build 32-bit Release (mingw32)
@@ -167,6 +171,9 @@ jobs:
             throw "unexpected missing-engine result (exit $rc): $out"
           }
           if (Test-Path no_engine.wav) { Remove-Item no_engine.wav }
+          # GitHub's pwsh wrapper exits with the last native $LASTEXITCODE; the
+          # expected missing-DLL run above returned 1, so force a successful exit.
+          exit 0
 
       - name: Package Windows x86 MinGW32 archive
         shell: pwsh
