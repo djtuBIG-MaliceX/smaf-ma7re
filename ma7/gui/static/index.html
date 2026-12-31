@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MA7 Player — SMF / SMAF frontend prototype</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1f2630;--border:#30363d;--fg:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--accent2:#3fb950;--warn:#d29922;--pink:#f778ba;--red:#f85149}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 "Segoe UI",system-ui,sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--border);background:var(--panel)}
+header h1{font-size:15px;margin:0;font-weight:600}
+header .tag{font-size:11px;color:var(--muted);border:1px solid var(--border);padding:1px 6px;border-radius:9px}
+.wrap{display:grid;grid-template-columns:230px 1fr;min-height:calc(100vh - 45px)}
+aside{border-right:1px solid var(--border);background:var(--panel);padding:10px;overflow:auto;max-height:calc(100vh - 45px)}
+aside h2{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:8px 4px 6px}
+.file{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 8px;border-radius:6px;cursor:pointer;border:1px solid transparent;margin-bottom:2px}
+.file:hover{background:var(--panel2)}
+.file.sel{background:#1f2d3d;border-color:var(--accent)}
+.file .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{font-size:10px;padding:1px 5px;border-radius:8px;background:#2d333b;color:var(--muted)}
+.badge.smf{color:#79c0ff;background:#12283f}
+.badge.smaf{color:#d2a8ff;background:#2b1d3a}
+main{padding:14px 16px 40px;overflow:auto;max-height:calc(100vh - 45px)}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px}
+.row{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.ctl{display:flex;flex-direction:column;gap:3px;min-width:120px}
+.ctl label{font-size:11px;color:var(--muted)}
+input[type=number],select{background:var(--panel2);color:var(--fg);border:1px solid var(--border);border-radius:5px;padding:4px 6px;width:110px}
+input[type=range]{accent-color:var(--accent);width:150px}
+button{background:#21262d;color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit}
+button:hover{border-color:var(--accent)}
+button.primary{background:#1f6feb;border-color:#1f6feb;color:#fff;font-weight:600}
+button.primary:hover{background:#388bfd}
+button.on{background:#238636;border-color:#238636;color:#fff}
+.transport{display:flex;align-items:center;gap:10px}
+.time{font-family:Consolas,monospace;font-size:13px;min-width:120px;text-align:center}
+.progress{flex:1;min-width:180px}
+.stats{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;color:var(--muted);font-size:12px}
+.stats b{color:var(--fg);font-weight:600}
+h3{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 8px}
+.chans{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:8px}
+.ch{background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:8px 10px;position:relative;overflow:hidden}
+.ch.active{border-color:var(--accent2);box-shadow:0 0 0 1px var(--accent2) inset}
+.ch .top{display:flex;justify-content:space-between;align-items:baseline}
+.ch .num{font-weight:700;font-size:13px;color:var(--accent)}
+.ch .prog{font-size:11px;color:var(--muted)}
+.ch .inst{font-size:12.5px;font-weight:600;margin:2px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch .meta{font-size:11px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap}
+.meter{position:absolute;left:0;bottom:0;height:3px;background:var(--accent2);width:0%;transition:width .08s linear}
+#keyboard{display:flex;margin-top:4px;height:92px;user-select:none;border:1px solid var(--border);border-radius:6px;overflow:hidden;width:max-content;max-width:100%}
+.key{position:relative;width:20px;border-right:1px solid #0a0d11;background:#e9edf1;color:#333;font-size:9px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:2px}
+.key.black{background:#242a33;color:#9aa;width:20px;z-index:1;margin-left:-10px;margin-right:-10px;height:58px;border-right:none;border-radius:0 0 3px 3px}
+.key.on{background:var(--accent2)!important;color:#fff}
+#roll{width:100%;height:220px;background:#0b0f14;border:1px solid var(--border);border-radius:6px;display:block}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{text-align:left;padding:3px 8px;border-bottom:1px solid #21262d}
+th{color:var(--muted);font-weight:500;font-size:11px;position:sticky;top:0;background:var(--panel)}
+.notes-wrap{max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:6px}
+.muted{color:var(--muted)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:1100px){.grid2{grid-template-columns:1fr}}
+.pill{display:inline-block;font-size:11px;padding:1px 6px;border-radius:8px;background:#21262d;border:1px solid var(--border);margin:0 4px 4px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>MA7 Player</h1>
+  <span class="tag">Yamaha MA7 emulation core · M7_EmuSmw7.dll + M7_EmuHw.dll</span>
+  <span class="tag">SMF + SMAF (MMF) · offline render via Mapi_EmuGenerate</span>
+</header>
+<div class="wrap">
+  <aside>
+    <h2>Files</h2>
+    <div id="files"></div>
+    <h2>Live-note demo</h2>
+    <button id="liveBtn" style="width:100%">Play live-injection demo</button>
+    <p class="muted" style="font-size:11px;margin-top:6px">Runs <code>live4.exe</code>: direct port-4 register-stream note injection into the MA7 core (C4 piano → C4 violin → G4 → C-E-G chord → quiet C4). This is the path used for live MIDI input.</p>
+    <h2>Engine notes</h2>
+    <ul class="muted" style="font-size:11px;padding-left:16px;margin:4px 0">
+      <li>Rendering uses <code>ma7player.exe</code> (Mapi_Melody_Load/Open/Standby/Start + Mapi_EmuGenerate).</li>
+      <li>MMF playback is supported by the engine; track-level MMF note parsing is not implemented in this prototype (SMF only).</li>
+      <li>Seek uses engine position units = milliseconds.</li>
+    </ul>
+  </aside>
+  <main>
+    <div class="panel">
+      <div class="row">
+        <div class="ctl" style="min-width:260px">
+          <label>Selected file</label>
+          <div id="selName" style="font-weight:600">—</div>
+        </div>
+        <div class="ctl"><label>Start at (s)</label><input type="number" id="seekSec" value="0" min="0" step="0.5"></div>
+        <div class="ctl"><label>Render length (s, 0=auto)</label><input type="number" id="secs" value="0" min="0" step="1"></div>
+        <div class="ctl"><label>Transpose <span id="trLabel">0</span></label><input type="range" id="transpose" min="-12" max="12" value="0"></div>
+        <div class="ctl"><label>Volume <span id="volLabel">127</span></label><input type="range" id="volume" min="0" max="127" value="127"></div>
+        <div class="ctl"><label>Sample rate</label>
+          <select id="rate"><option value="48000" selected>48000 Hz</option><option value="44100">44100 Hz</option><option value="32000">32000 Hz</option></select>
+        </div>
+        <button class="primary" id="renderBtn">Render &amp; load</button>
+      </div>
+      <div class="stats" id="stats"><span class="muted">Select a file.</span></div>
+    </div>
+
+    <div class="panel">
+      <div class="transport">
+        <button id="playBtn" class="primary">▶ Play</button>
+        <button id="stopBtn">■ Stop</button>
+        <span class="time" id="time">0:00.00 / 0:00.00</span>
+        <input type="range" class="progress" id="progress" min="0" max="1000" value="0">
+      </div>
+      <audio id="audio" preload="auto"></audio>
+      <div class="stats"><span id="audioInfo" class="muted">No audio loaded.</span></div>
+    </div>
+
+    <div class="panel">
+      <h3>Instruments &amp; Channels</h3>
+      <div class="chans" id="chans"><span class="muted">—</span></div>
+    </div>
+
+    <div class="panel">
+      <h3>Keyboard preview <span class="muted" style="text-transform:none;letter-spacing:0">(lit keys = notes sounding at playhead)</span></h3>
+      <div id="keyboard"></div>
+    </div>
+
+    <div class="grid2">
+      <div class="panel">
+        <h3>Piano roll</h3>
+        <canvas id="roll"></canvas>
+        <div class="stats"><span class="muted" id="rollInfo"></span></div>
+      </div>
+      <div class="panel">
+        <h3>Tracks &amp; programs</h3>
+        <div id="tracks" class="muted">—</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Notes</h3>
+      <div class="notes-wrap">
+        <table id="notesTbl"><thead><tr><th>#</th><th>time</th><th>dur</th><th>ch</th><th>note</th><th>vel</th><th>track</th><th>program</th></tr></thead><tbody></tbody></table>
+      </div>
+      <div class="stats"><span class="muted" id="notesInfo"></span></div>
+    </div>
+  </main>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let info = null, renderMeta = null, seekOffset = 0, files = [];
+let playProgrammatic = false;
+const audio = $('audio');
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+let analyser = null, srcNode = null;
+try { srcNode = audioCtx.createMediaElementSource(audio); analyser = audioCtx.createAnalyser(); analyser.fftSize = 256; srcNode.connect(analyser); analyser.connect(audioCtx.destination); } catch(e) {}
+
+function fmtTime(t){ if(!isFinite(t)) t=0; const m=Math.floor(t/60), s=t-m*60; return m+':'+s.toFixed(2).padStart(5,'0'); }
+function noteName(n){ const N=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']; return N[n%12]+(Math.floor(n/12)-1); }
+function hex(n){ return n.toString(16).padStart(2,'0'); }
+
+async function loadFiles(){
+  files = await (await fetch('/api/files')).json();
+  const el = $('files'); el.innerHTML='';
+  for (const f of files){
+    const d = document.createElement('div'); d.className='file';
+    d.innerHTML = `<span class="nm" title="${f.name}">${f.name}</span><span class="badge ${f.type==='SMF'?'smf':'smaf'}">${f.type}</span>`;
+    d.onclick = () => selectFile(f.name);
+    d.dataset.name = f.name;
+    el.appendChild(d);
+  }
+  if (files.length && !info) { const pref = files.find(f=>f.name==='positive01.mid') || files.find(f=>f.name.endsWith('.mid')) || files[0]; selectFile(pref.name); }
+}
+async function selectFile(name){
+  document.querySelectorAll('.file').forEach(e=>e.classList.toggle('sel', e.dataset.name===name));
+  $('selName').textContent = name;
+  $('audioInfo').textContent = 'Loading info…';
+  info = await (await fetch('/api/info?file='+encodeURIComponent(name))).json();
+  $('seekSec').value = 0; $('secs').value = info.duration ? Math.min(Math.ceil(info.duration+0.6), 120) : 30;
+  renderMeta = null; audio.removeAttribute('src'); audio.load();
+  renderInfo();
+  $('audioInfo').textContent = 'Info loaded. Press "Render & load" or auto-rendering…';
+  autoRender();
+}
+function stopAudio(){ audio.pause(); audio.currentTime = 0; if (audio.src) { try{ audio.src = ''; }catch(e){} } }
+let autoRenderTimer = null;
+function autoRender(){ clearTimeout(autoRenderTimer); autoRenderTimer = setTimeout(()=>doRender(true), 30); }
+async function doRender(autoplay){
+  if (!info) return;
+  const p = new URLSearchParams();
+  p.set('file', info.name); p.set('secs', $('secs').value || '0');
+  p.set('transpose', $('transpose').value); p.set('volume', $('volume').value);
+  p.set('seek', $('seekSec').value || '0'); p.set('rate', $('rate').value);
+  $('audioInfo').textContent = 'Rendering via MA7 core…';
+  try {
+    const res = await (await fetch('/api/render?'+p.toString())).json();
+    if (res.error) throw new Error(res.error);
+    renderMeta = res; seekOffset = parseFloat(p.get('seek')||'0');
+    audio.src = res.wav + '?v=' + (+new Date());
+    audio.load();
+    $('audioInfo').innerHTML = `Rendered: <b>${res.seconds.toFixed(2)}s</b> · peak ${res.peak} · rms ${res.rms.toFixed(1)} · rate ${res.rate} Hz · ${res.ended?'end-callback':'timed'}`;
+    if (autoplay) { setTimeout(()=>startPlayback(), 60); }
+  } catch(e) {
+    $('audioInfo').textContent = 'Render failed: ' + e.message;
+  }
+}
+function startPlayback(){
+  if (!audio.src) { doRender(true); return; }
+  audioCtx.resume && audioCtx.resume();
+  audio.play().then(()=>{ $('playBtn').textContent='❚❚ Pause'; }).catch(e=>{ $('audioInfo').textContent = 'Play error: ' + e.message; });
+}
+$('renderBtn').onclick = ()=>doRender(false);
+$('playBtn').onclick = ()=>{
+  if (audio.paused) startPlayback(); else { audio.pause(); $('playBtn').textContent='▶ Play'; }
+};
+$('stopBtn').onclick = ()=>{ audio.pause(); audio.currentTime=0; $('playBtn').textContent='▶ Play'; updateUI(0); };
+$('liveBtn').onclick = async ()=>{
+  $('audioInfo').textContent = 'Running live-injection demo (live4.exe)…';
+  try {
+    const res = await (await fetch('/api/live')).json();
+    info = null; renderMeta = null; $('selName').textContent = 'live4.exe — port-4 note injection demo';
+    audio.src = res.wav; audio.load(); seekOffset = 0;
+    $('audioInfo').textContent = 'Live-note injection demo: ' + (res.info || 'rms ok') + ' (scripted: piano C4, violin C4, G4, C-E-G chord, quiet C4)';
+    $('chans').innerHTML = '<span class="muted">Live-injection demo: raw port-4 voice streams (piano = core B, violin = core A).</span>';
+    $('stats').innerHTML = '<span class="pill">live4.exe</span> <span class="pill">port-4 register-stream injection</span> <span class="pill">32 voices</span>';
+    $('keyboard').innerHTML=''; $('tracks').innerHTML = '<span class="muted">live4.exe scripted voices: prog 0 / prog 40 / chord / vel30</span>';
+    const tb = document.querySelector('#notesTbl tbody'); tb.innerHTML='';
+    $('rollInfo').textContent=''; $('notesInfo').textContent='';
+    drawRoll(); startPlayback();
+  } catch(e){ $('audioInfo').textContent = 'Live demo failed: '+e.message; }
+};
+$('transpose').oninput = e=>{ $('trLabel').textContent = (e.target.value>0?'+':'')+e.target.value; };
+$('volume').oninput = e=>{ $('volLabel').textContent = e.target.value; };
+
+function renderInfo(){
+  const st = $('stats');
+  const tag = (t)=>`<span class="pill">${t}</span>`;
+  if (!info) { st.innerHTML='<span class="muted">—</span>'; return; }
+  if (info.type==='SMF'){
+    const bpm = info.tempos[0] ? info.tempos[0].bpm : 120;
+    st.innerHTML = `${tag('SMF format '+info.format)} ${tag(info.ntracks+' tracks')} ${tag(javaDiv(info.division)+' tpq')} ${tag('tempo '+bpm+' bpm')} ${tag('length '+info.duration.toFixed(2)+'s')} ${tag(info.note_count+' notes')} ${tag(info.channels.length+' channels')} ${info.tempos.length>1?tag(info.tempos.length+' tempo changes'):''}`;
+  } else {
+    st.innerHTML = `${tag(info.type)} ${tag((info.size/1024).toFixed(1)+' KiB')} ${tag((info.track_chunks||[]).length+' MTR chunks')} ${info.duration?tag('length '+info.duration+'s'):''} ${(info.strings||[]).map(s=>tag(s.slice(0,28))).join('')}`;
+    st.innerHTML += `<div class="muted" style="margin-top:4px">SMAF note/channel parsing not implemented in prototype — playback via MA7 engine (Mapi_Melody_Load fmt=1); MMF duration unknown so the render length is used (default 30 s).</div>`;
+  }
+  renderChannels(); renderKeyboard(); renderTracks(); renderNotes(); drawRoll();
+}
+function javaDiv(d){ return d; }
+function renderChannels(){
+  const el = $('chans'); el.innerHTML='';
+  if (!info || !info.channels || !info.channels.length){ el.innerHTML='<span class="muted">No channel metadata.</span>'; return; }
+  info.channels.forEach(c=>{
+    const d = document.createElement('div'); d.className='ch'; d.dataset.ch=c.ch;
+    d.innerHTML = `<div class="top"><span class="num">CH ${c.ch+1}</span><span class="prog">prog ${c.program} · ${c.program_name}</span></div>
+      <div class="inst">${c.program_name}</div>
+      <div class="meta"><span>${c.notes} notes</span><span>${noteName(c.min_note)}–${noteName(c.max_note)}</span><span>vol ${c.volume}</span><span>pan ${c.pan}</span>${c.reverb?`<span>rev ${c.reverb}</span>`:''}</div>
+      ${c.program_changes.length>1?`<div class="meta" style="margin-top:3px;color:var(--warn)">${c.program_changes.map(pc=>pc.time.toFixed(1)+'s→'+pc.name).join(', ')}</div>`:''}
+      <div class="meter" style="width:0%"></div>`;
+    el.appendChild(d);
+  });
+}
+function renderKeyboard(){
+  const el = $('keyboard'); el.innerHTML='';
+  if (!info || !info.notes || !info.notes.length){ return; }
+  let lo = Math.max(24, Math.min(...info.notes.map(n=>n.note))-2);
+  let hi = Math.min(108, Math.max(...info.notes.map(n=>n.note))+2);
+  lo -= lo%12; hi = hi + (12 - hi%12);
+  if (hi-lo > 72) { hi = lo + 72; }
+  const blackSet = new Set([1,3,6,8,10]);
+  for (let n=lo; n<=hi; n++){
+    const k = document.createElement('div');
+    k.className = 'key' + (blackSet.has(n%12)?' black':'');
+    k.dataset.note = n;
+    if (n%12===0) k.textContent = 'C'+(Math.floor(n/12)-1);
+    el.appendChild(k);
+  }
+  el.dataset.lo = lo; el.dataset.hi = hi;
+}
+function renderTracks(){
+  const el = $('tracks');
+  if (!info || !info.tracks || !info.tracks.length){ el.innerHTML='<span class="muted">No track metadata.</span>'; return; }
+  el.innerHTML = info.tracks.map(t=>`<div style="margin-bottom:4px"><b>Track ${t.index}</b> <span class="muted">${t.name?('“'+t.name+'”'):''}</span> · ${t.notes} notes · ${t.events} events${t.channels.length?` · ch ${t.channels.map(c=>c+1).join(',' )}`:''}</div>`).join('');
+}
+function renderNotes(){
+  const tb = document.querySelector('#notesTbl tbody'); tb.innerHTML='';
+  if (!info || !info.notes || !info.notes.length){ $('notesInfo').textContent = info ? 'No notes parsed for this file.' : ''; return; }
+  const notes = info.notes.slice(0, 400);
+  const chProg = {}; (info.channels||[]).forEach(c=>chProg[c.ch]=c.program_name);
+  tb.innerHTML = notes.map((n,i)=>`<tr><td>${i+1}</td><td>${n.time.toFixed(3)}</td><td>${n.dur.toFixed(3)}</td><td>${n.ch+1}</td><td><b>${n.name}</b> (${n.note})</td><td>${n.vel}</td><td>${n.track}</td><td class="muted">${chProg[n.ch]||''}</td></tr>`).join('');
+  $('notesInfo').textContent = `showing ${notes.length} of ${info.notes.length} notes`;
+}
+function drawRoll(){
+  const cv = $('roll'); const dpr = window.devicePixelRatio||1;
+  const W = cv.clientWidth||600, H = 220;
+  cv.width = W*dpr; cv.height = H*dpr;
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle = '#0b0f14'; ctx.fillRect(0,0,W,H);
+  if (!info || !info.notes || !info.notes.length){
+    ctx.fillStyle = '#8b949e'; ctx.font = '12px Segoe UI';
+    ctx.fillText(info ? (info.type==='SMAF (MMF)' ? 'SMAF (MMF): note-level piano roll not available in prototype (engine playback supported).' : 'No notes') : '', 12, 24);
+    $('rollInfo').textContent = info ? (info.type==='SMAF (MMF)' ? 'SMAF (MMF): note-level data not parsed in prototype' : 'no notes') : '';
+    return;
+  }
+  const dur = Math.max(0.5, renderMeta ? renderMeta.seconds + seekOffset : (info.duration||1));
+  const t0 = seekOffset, t1 = t0 + dur;
+  const ns = info.notes.filter(n=> n.time+n.dur >= t0 && n.time <= t1);
+  if (!ns.length){ ctx.fillStyle='#8b949e'; ctx.fillText('No notes in this time window (try "Start at" a later time).', 12, 24); return; }
+  let lo = Math.min(...ns.map(n=>n.note))-1, hi = Math.max(...ns.map(n=>n.note))+1;
+  lo -= lo%12; hi += (12 - hi%12);
+  if (hi-lo > 60) { const mid = (lo+hi)/2; lo = Math.floor((mid-30)/12)*12; hi = lo+60; }
+  const keyH = (H-18)/(hi-lo+1);
+  const X = t => 8 + (t-t0)/(t1-t0)*(W-16);
+  // keyboard rows
+  const blackSet = new Set([1,3,6,8,10]);
+  for (let n=lo; n<=hi; n++){
+    const y = H - 4 - (n-lo+1)*keyH;
+    ctx.fillStyle = blackSet.has(n%12) ? '#11161d' : '#171d26';
+    ctx.fillRect(0, y, W, keyH);
+    if (n%12===0){ ctx.fillStyle='#55606c'; ctx.font='9px Consolas'; ctx.fillText('C'+(Math.floor(n/12)-1), 2, y+keyH-1); }
+  }
+  const colors = ['#58a6ff','#3fb950','#d29922','#f778ba','#bc8cff','#79c0ff','#56d4dd','#ffa657','#8b949e','#ff7b72','#7ee787','#a5d6ff','#d2a8ff','#ffc680','#9cdcfe','#f2cc60'];
+  for (const n of ns){
+    const y = H - 4 - (n.note-lo+1)*keyH;
+    const x = X(Math.max(n.time, t0)), x2 = X(Math.min(n.time+n.dur, t1));
+    ctx.fillStyle = colors[n.ch % colors.length];
+    ctx.globalAlpha = 0.55 + 0.45*Math.min(1, n.vel/127);
+    ctx.fillRect(x, y+0.5, Math.max(1.5, x2-x), Math.max(1.5, keyH-1));
+  }
+  ctx.globalAlpha = 1;
+  // time grid
+  ctx.strokeStyle = '#2b333d'; ctx.fillStyle = '#8b949e'; ctx.font='10px Consolas';
+  const step = niceStep((t1-t0)/8);
+  for (let t = Math.ceil(t0/step)*step; t<=t1; t+=step){
+    const x = X(t); ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    ctx.fillText(t.toFixed(step<1?1:0)+'s', x+2, 11);
+  }
+  // playhead
+  if (!audio.paused || audio.currentTime > 0){
+    const pt = t0 + (audio.currentTime||0);
+    const px = X(Math.min(pt, t1));
+    ctx.strokeStyle = '#f85149'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, H); ctx.stroke(); ctx.lineWidth=1;
+  }
+  $('rollInfo').textContent = `window ${t0.toFixed(1)}s–${t1.toFixed(1)}s · ${ns.length} notes · range ${noteName(lo)}–${noteName(hi)}`;
+}
+function niceStep(x){ const p = Math.pow(10, Math.floor(Math.log10(Math.max(x,1e-6)))); const f = x/p; return (f<1.5?1:f<3.5?2:f<7.5?5:10)*p; }
+
+let lastFrame = 0;
+function updateUI(t){
+  const dur = isFinite(audio.duration) && audio.duration>0 ? audio.duration : (renderMeta?renderMeta.seconds:0);
+  $('time').textContent = fmtTime(t) + ' / ' + fmtTime(dur);
+  $('progress').value = dur ? Math.round(t/dur*1000) : 0;
+  if (info && info.notes && info.notes.length && info.channels && info.channels.length){
+    const absT = t + seekOffset;
+    const active = new Map();
+    for (const n of info.notes){
+      if (n.time <= absT && absT < n.time+n.dur) active.set(n.ch, (active.get(n.ch)||0)+1);
+    }
+    document.querySelectorAll('#chans .ch').forEach(el=>{
+      const ch = +el.dataset.ch; const cnt = active.get(ch)||0;
+      el.classList.toggle('active', cnt>0);
+      const m = el.querySelector('.meter'); if (m) m.style.width = Math.min(100, cnt*20)+'%';
+    });
+    const lit = new Set();
+    for (const n of info.notes) if (n.time <= absT && absT < n.time+n.dur) lit.add(n.note);
+    document.querySelectorAll('#keyboard .key').forEach(k=>k.classList.toggle('on', lit.has(+k.dataset.note)));
+  }
+  drawRoll();
+}
+function loop(ts){
+  if (!audio.paused && audio.currentTime !== audio.lastT) { updateUI(audio.currentTime); }
+  else if (audio.paused && lastFrame && ts-lastFrame>120) { updateUI(audio.currentTime||0); }
+  lastFrame = ts;
+  requestAnimationFrame(loop);
+}
+audio.addEventListener('play', ()=>{ $('playBtn').textContent='❚❚ Pause'; });
+audio.addEventListener('pause', ()=>{ $('playBtn').textContent='▶ Play'; });
+audio.addEventListener('ended', ()=>{ $('playBtn').textContent='▶ Play'; });
+$('progress').oninput = e=>{ const dur = isFinite(audio.duration)?audio.duration:(renderMeta?renderMeta.seconds:0); if (dur) { audio.currentTime = dur * e.target.value/1000; updateUI(audio.currentTime); } };
+window.addEventListener('resize', ()=>drawRoll());
+loadFiles(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>

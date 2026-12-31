@@ -1,0 +1,12 @@
+# Yamaha proprietary engine DLLs — not committed (SHA-256 hashes in README.md)
+/M7_EmuSmw7.dll
+/M7_EmuHw.dll
+
+# Untracked reverse-engineering / working area
+/.work/
+
+# Runtime / build leftovers
+__pycache__/
+*.pyc
+*.wav
+ma7/gui/cache/

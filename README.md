@@ -1,0 +1,193 @@
+# MA7 / SMAF engine — reverse-engineered harnesses
+
+Yamaha MA7 SMAF playback and live-MIDI prototype built on the Yamaha ATS 2005 emulation DLLs (`M7_EmuSmw7.dll` + `M7_EmuHw.dll`).
+Deep technical notes, register/stream decode, evidence and frontend plan: `ma7/FINDINGS.md`. Contributor/agent guide: `AGENTS.md`.
+
+## Layout
+
+```
+M7_EmuSmw7.dll          Yamaha ATS engine, 32-bit x86 (8,200,192 B, 2005-12-26)   NOT in git — see hashes below
+M7_EmuHw.dll            Yamaha emulated hardware layer, 32-bit x86 (2,260,992 B)   NOT in git — see hashes below
+README.md               this file
+AGENTS.md               project / agent guide
+.gitignore
+ma7/
+  FINDINGS.md           full reverse-engineering write-up + frontend plan
+  prototype/            C harnesses (sources + exes), data blobs, miditest.py
+  gui/                  serve.py (HTTP bridge) + static/index.html (web GUI)
+  samples/              small test .mid/.mmf files
+.work/                  untracked working area (RE captures, probe binaries, caches, downloads)
+```
+
+## Excluded Yamaha files (not in git)
+
+The two Yamaha engine DLLs are proprietary and are **not committed**. Put them in this folder (repo root) next to `README.md`; the harnesses load them from there. Obtain them from a Yamaha ATS-MA7-SMAF install (2005 release).
+
+| File | Size (bytes) | SHA-256 |
+|---|---|---|
+| `M7_EmuSmw7.dll` | 8,200,192 | `9e032c141a3dc281d96578f1a065640cc8b7f669fc52553140215f40f5745df4` |
+| `M7_EmuHw.dll` | 2,260,992 | `d1aec3bbc9bbb0ec78982ea7ea4ed8682f9a99de9eb7d48e5a1dc7ca47820165` |
+
+Verify:
+
+```
+sha256sum M7_EmuSmw7.dll M7_EmuHw.dll
+```
+
+Both are required: `M7_EmuSmw7.dll` dynamically loads `M7_EmuHw.dll` during `Mapi_EmuInitialize` (missing Hw returns -3). No other Yamaha files are needed.
+
+## Engine loading (repo root by default)
+
+Every harness calls `set_engine_dir()` at startup: it walks up from the executable's own folder until it finds `M7_EmuSmw7.dll`, changes to that directory and loads the engine. From `ma7\prototype\` this resolves to this repo root, i.e. the two DLLs next to this file. If no `M7_EmuSmw7.dll` is found while walking up, it falls back to `D:\Projects\Other\smaf-ma7re`.
+
+`render.exe` accepts an optional trailing `dir` argument to override the engine directory (e.g. another install).
+
+Requirements: Windows (32-bit exes run on x64 via WOW64). Python 3 for the GUI server and `miditest.py` (stdlib only). MSYS2 mingw32 gcc only if rebuilding.
+
+All examples below assume the current directory is the repo root (`D:\Projects\Other\smaf-ma7re`).
+
+## 1. Player CLI — `ma7\prototype\ma7player.exe`
+
+Offline render of a Standard MIDI File or SMAF MMF through the MA7 core to a 16-bit stereo WAV.
+
+```
+ma7player.exe <in.mid|.mmf|.spf|.saf> <out.wav> [maxsecs=30] [transpose=0] [volume=127] [mode=0] [rate=48000] [seek_ms=0]
+```
+
+| Arg | Meaning |
+|---|---|
+| `in` | input file; format auto-detected (`MThd` → SMF fmt 4, `MMMD` → SMAF fmt 1) |
+| `out.wav` | output WAV path |
+| `maxsecs` | max render length. SMF stops at the engine end callback + 0.4 s tail; MMF renders the full `maxsecs` (engine callback code 0 fires at start/stop, not at MMF end) |
+| `transpose` | -12..+12 semitones (clamped) |
+| `volume` | 0..127 (clamped), engine master volume |
+| `mode` | 0 = offline PCM pull via `Mapi_EmuGenerate` (default; use for WAV); 1/0x81 = engine internal DirectSound output |
+| `rate` | sample rate in Hz (default 48000) |
+| `seek_ms` | optional start position in milliseconds (`Mapi_Melody_Seek`) |
+
+Examples:
+
+```
+ma7\prototype\ma7player.exe ma7\samples\positive01.mid out.wav 30 0 127
+ma7\prototype\ma7player.exe ma7\samples\sample2.mmf out2.wav 10
+ma7\prototype\ma7player.exe ma7\samples\cowbell.mid out3.wav 5 0 127 0 48000 208500   (seek 208.5 s)
+```
+
+Prints one JSON line, e.g.:
+`{"ok":true,"fmt":4,"rate":48000,"frames":67200,"seconds":1.400,"peak":11149,"rms":2360.6,"end_callback":1,"callbacks":1,"ended":true}`
+
+- `fmt`: 4 = SMF, 1 = SMAF MMF
+- `end_callback`: 1 = SMF sequence-end reached; -1 = stopped by `maxsecs` first (always for MMF)
+
+## 2. Live MIDI / keyboard synth — `ma7\prototype\ma7live.exe`
+
+Real-time synth: WinMM MIDI input → MA7 core → `waveOut` (4 × 10 ms buffers, 48 kHz stereo 16-bit).
+
+```
+ma7live.exe              interactive: opens MIDI input device 0, prints device list, PC keyboard fallback, ESC quits
+ma7live.exe --selftest   offline scripted test; writes ma7\prototype\live_selftest.wav; prints "selftest rms=... peak=..."
+```
+
+- QWERTY keys: `Z S X D C V G B H N J M` = C4..B4; `Q 2 W 3 E R 5 T 6 Y 7 U` = C5..B5; `ESC` quits.
+- MIDI messages handled: Note On/Off (velocity), Program Change, CC7 volume, CC10 pan (encoded; no audible stereo effect in default routing), Pitch Bend (±2 semitones), CC64 sustain, CC120/123 all-notes-off.
+- Input device is hardwired to WinMM input device 0 (list printed at startup; on this machine `[0] Default Basic App Loopback`). To pick another, change `midiInOpen(&hmi, 0, ...)` in `ma7\prototype\ma7live.c` and rebuild.
+- Reads `setup.bin`, `startblob.bin`, `table.bin`, `cctab.bin` from its own folder (`ma7\prototype\`), resolved from the exe path.
+
+Loopback test: run `ma7live.exe` in one terminal and `python ma7\prototype\miditest.py` in another. `miditest.py` sends a fixed sequence to WinMM output device 2 (`Default Basic App Loopback` on this machine; edit the index in the script if yours differs): note on, CC7 0/127, bend max/center, program 40, sustain on, note off, sustain off, CC123. `ma7live.exe` logs `[on ] [off] [cc ] [bend] ...` as events arrive.
+
+## 3. Web GUI — `ma7\gui\serve.py`
+
+```
+python ma7\gui\serve.py 8765
+```
+
+Open http://127.0.0.1:8765/ .
+
+- File list: every `.mid`/`.mmf` under `ma7\samples` (subfolders shown as `dir/name`). Drop new files into `ma7\samples\` and reload.
+- Controls: Start at (s), Render length (s, 0 = auto), Transpose, Volume, Sample rate, **Render & load**; transport (Play/Pause, Stop); scrub bar.
+- Panels: Instruments & Channels (GM program name, note count/range, CC7 volume, CC10 pan, reverb, active highlight), Keyboard Preview (keys sounding at the playhead), Piano Roll (playhead), Tracks & Programs, Notes table. SMF metadata is parsed in Python (`serve.py`); MMF shows chunk/title metadata + engine-rendered audio (no note-level MMF parser yet).
+- **Play live-injection demo** button runs `live4.exe` and plays its WAV.
+- Rendering calls `ma7player.exe`; results are cached in `ma7\gui\cache\` (generated at runtime, git-ignored) keyed by file mtime + parameters.
+- HTTP API: `/api/files`, `/api/info?file=`, `/api/render?file=&secs=&transpose=&volume=&seek=&rate=`, `/api/live`, `/wav/<name>`.
+
+## 4. Scripted live demo — `ma7\prototype\live4.exe`
+
+```
+live4.exe                       3 s scripted performance: C4 (piano) -> program 40 -> C4 (violin) -> G4 -> C-E-G chord -> quiet C4 vel 30
+live4.exe <program> <note> [vel=100]   1 s single-note test on channel 0
+```
+
+Writes `ma7\prototype\live4.wav`, prints `rms=... peak=...`. Used by the GUI live-demo button. Reads `setup.bin`, `startblob.bin`, `table.bin` from its own folder.
+
+## 5. Supporting harnesses and tools
+
+### `ma7\prototype\livectl.exe`
+No args. Renders 14 × 0.4 s segments into `ma7\prototype\livectl.wav` (prog0 baseline; CC7=0; CC7=127; pan 0; pan 127; pan 64; bend min; bend center; bend max; note-off; prog40 baseline; prog40 pan 0; prog40 pan 127; prog40 bend max). Prints `wrote livectl.wav segs=14 N=19200`. Used to verify volume/bend/pan behaviour.
+
+### `ma7\prototype\cbprobe.exe`
+Same CLI as `ma7player.exe`. Prints `[cb] frame=... slot=... code=... param=...` whenever the engine callback fires (SMF end = code 1; MMF code 0 at start/stop), plus the usual JSON line.
+
+```
+ma7\prototype\cbprobe.exe ma7\samples\sample2.mmf cb.wav 1 0 127
+```
+
+### `ma7\prototype\render.exe`
+```
+render.exe <in> <out.wav> [mode=0] [rate=48000] [fmt=4|1] [secs=5] [f0c=0] [dir]
+```
+Minimal renderer (prints engine return codes, `[ev]` lines, `rendered frames=... peak=... rms=... events=... end_event=...`). Converts input/output to absolute paths before changing directory, so relative paths work. `f0c` selects engine variant 0..5 (0 = default, matches MCP-MA7). `dir` overrides the engine directory (default = repo root via `set_engine_dir()`).
+
+### `ma7\prototype\gen_table.exe`
+```
+gen_table.exe [outfn=<exe dir>\table.bin] [pmin=0] [pmax=127] [nmin=0] [nmax=127]
+```
+Probes the engine for every (program, note) pair and stores 11 voice-parameter bytes per entry → 128×128×11 = 180,224 B `table.bin`. Full run ≈ 7 s (deterministic; rebuilt table matches committed hash). For partial runs give a different `outfn` so the live table is not overwritten, e.g. `gen_table.exe t.bin 0 3 60 72`.
+
+### `ma7\prototype\gen_cc.exe`
+```
+gen_cc.exe [outfn=<exe dir>\cctab.bin]
+```
+Rebuilds `cctab.bin` (33,024 B): 128 bytes CC7→volume, 128 bytes CC10→pan, 16,384×2 bytes bend14→(reg0x10, reg0x11). ≈ 7 s.
+
+### `ma7\prototype\miditest.py`
+Run while `ma7live.exe` is running. Opens WinMM MIDI out device 2 and sends a fixed test sequence (note on/off, CC7, bend, program, sustain, CC123). Edit the `midiOutOpen(..., 2, ...)` index to match a loopback port on your machine.
+
+## 6. Data files (`ma7\prototype\`)
+
+| File | Size | Used by | Content / regenerate |
+|---|---|---|---|
+| `setup.bin` | 39,984 B | `ma7live`, `live4`, `livectl` | 19,992 Hw register writes replayed after engine init (from captured engine Load/Open/Standby traffic) |
+| `startblob.bin` | 680 B | `ma7live`, `live4`, `livectl` | 340 writes — port-4/port-3 start block (voice setup register map 0x31..0x38) |
+| `table.bin` | 180,224 B | `ma7live`, `live4` | 128 programs × 128 notes × 11 bytes voice parameters → `gen_table.exe` |
+| `cctab.bin` | 33,024 B | `ma7live`, `livectl` | CC7→vol (128), CC10→pan (128), bend14→(b0,b1) (16,384×2) → `gen_cc.exe` |
+
+## 7. Rebuilding
+
+Use the MSYS2 32-bit wrapper (direct `mingw32/bin/gcc.exe` fails):
+
+```
+/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; gcc -O2 -o ma7player.exe ma7player.c -lm'
+```
+
+Link flags: `ma7live.c` needs `-lwinmm -lm`; all other `.c` files need `-lm`. Rebuild everything:
+
+```
+/c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; for f in *.c; do n=${f%.c}; libs="-lm"; [ "$n" = ma7live ] && libs="-lwinmm -lm"; gcc -O2 -o $n.exe $f $libs; done'
+```
+
+## 8. Untracked working area (`.work/`)
+
+`.work/` is git-ignored scratch from the reverse-engineering phase and is not needed to run the player/live/GUI:
+
+- `.work/re/` — REA/IDA decompiles, Frida traces, buslog register captures (`buslog_*.txt`), API slot maps.
+- `.work/prototype/` — research/RE harnesses: `buslog`, `getstream`, `getstream_fast`, `bench`, `dumpslots`, `slotmap`, `hwreplay`, `hwdbg`, `live1..3`, `probe1..12`.
+- `.work/samples/` — downloaded validation files (`dl_mmf/`, `dl_mid/`) and rendered WAVs.
+- `.work/gui/cache/` — old GUI render cache.
+
+## 9. Known limitations
+
+- MMF note-level metadata is not parsed (engine plays MMF fine; GUI shows chunk/title metadata only).
+- CC10 pan register is emitted but has no audible L/R effect in the default Hw routing (engine renders L==R for pan 0 and 127).
+- Not implemented: CC1 mod wheel, CC91/93 reverb/chorus, aftertouch, portamento; percussion channel 9 uses the same program/note table.
+- Engine allows only one SMF melody slot at a time.
+- `ma7live.c` MIDI input device index 0 is a compile-time constant (edit + rebuild to change).
