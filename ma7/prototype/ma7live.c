@@ -6,29 +6,14 @@
  * Keyboard: Z S X D C V G B H N J M = C4..B4, Q 2 W 3 E R 5 T 6 Y 7 U = C5..B5, ESC quits.
  * MIDI in : Note On/Off, Program Change (uses probed (program,note) voice table); all CCs the engine's SMF warp maps
  *           (CC1/7/10/11/64/71/74/90/91/93/121 + all-notes-off), pitch bend. Every channel writes its own cast strip. */
-#include <windows.h>
-#include <mmsystem.h>
+#include "ma7_win32.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include "hw_stereo.h"
 
-static void set_engine_dir(void) {
-    char exe[MAX_PATH] = {0}, dir[MAX_PATH] = {0};
-    if (GetModuleFileNameA(NULL, exe, MAX_PATH)) {
-        strncpy(dir, exe, MAX_PATH - 1);
-        for (int i = 0; i < 8; i++) {
-            char *s = strrchr(dir, '\\');
-            if (!s) break;
-            *s = 0;
-            char p[MAX_PATH];
-            snprintf(p, sizeof p, "%s\\M7_EmuSmw7.dll", dir);
-            if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) { SetCurrentDirectoryA(dir); return; }
-        }
-    }
-    SetCurrentDirectoryA("D:\\Projects\\Other\\smaf-ma7re");
-}
+/* Engine directory resolution is shared via ma7_win32.h (ma7_set_engine_dir). */
 
 #pragma comment(lib, "winmm.lib")
 
@@ -52,9 +37,7 @@ static PFN_EmuGenerate pGenerate; static PFN_Port4 pPort4; static PFN_HwWrite pR
 static char g_dir[MAX_PATH + 2];
 static void init_g_dir(void) {
     if (g_dir[0]) return;
-    GetModuleFileNameA(NULL, g_dir, MAX_PATH);
-    char *s = strrchr(g_dir, '\\');
-    if (s) s[1] = 0;
+    if (!ma7_exe_dir(g_dir, sizeof g_dir)) snprintf(g_dir, sizeof g_dir, "./");
 }
 
 static int rate = 48000, chunk = 480;
@@ -90,7 +73,7 @@ static void replay_blob(const unsigned char *b, int len) {
     for (int i = 0; i + 1 < len; i += 2) pRawWrite(b[i], b[i+1]);
 }
 static int live_init(void) {
-    set_engine_dir();
+    ma7_set_engine_dir();
     HMODULE h = LoadLibraryA("M7_EmuSmw7.dll"); if (!h) return -1;
 #define GP(n) GetProcAddress(h, n)
     PFN_EmuInit pEmuInit=(PFN_EmuInit)GP("Mapi_EmuInitialize");
@@ -274,7 +257,8 @@ static void midi_message(unsigned char st, unsigned char a, unsigned char b) {
         else printf("[cc ] ch%d cc%d %d\n", ch + 1, a, b);
     }
 }
-/* ---- MIDI input ring ---- */
+/* ---- MIDI input ring (WinMM; Windows only) ---- */
+#ifdef _WIN32
 #define QRING 256
 static volatile unsigned int q_w = 0, q_r = 0;
 static DWORD g_midiMsg[QRING];
@@ -289,6 +273,7 @@ static void drain_midi(void) {
         midi_message(st, a, b);
     }
 }
+#endif
 static void write_wav(const char *path, short *pcm, int frames) {
     FILE *f = fopen(path, "wb"); if (!f) return;
     unsigned char hdr[44] = {0};
@@ -315,6 +300,7 @@ static void print_usage(const char *prog) {
 }
 
 static int list_midi_devices(void) {
+#ifdef _WIN32
     UINT ndev = midiInGetNumDevs();
     printf("MIDI input devices: %u\n", ndev);
     for (UINT i = 0; i < ndev; i++) {
@@ -322,6 +308,10 @@ static int list_midi_devices(void) {
         if (!midiInGetDevCapsA(i, &caps, sizeof caps)) printf("  [%u] %s\n", i, caps.szPname);
     }
     return (int)ndev;
+#else
+    printf("MIDI input devices: 0\n");
+    return 0;
+#endif
 }
 
 int main(int argc, char **argv) {
@@ -402,6 +392,11 @@ int main(int argc, char **argv) {
         { char wpath[MAX_PATH + 32]; init_g_dir(); snprintf(wpath, sizeof wpath, "%slive_selftest.wav", g_dir); write_wav(wpath, pcm, frames); }
         return 0;
     }
+#ifndef _WIN32
+    printf("ma7live: realtime MIDI/waveOut playback requires Windows; use --selftest for offline rendering.\n");
+    free(bL); free(bR);
+    return 1;
+#else
     /* realtime mode: MIDI input + keyboard + waveOut */
     HMIDIIN hmi = 0;
     if (no_midi) {
@@ -499,4 +494,5 @@ int main(int argc, char **argv) {
     timeEndPeriod(1);
     free(wbuf); free(whdr); free(queued); free(bL); free(bR);
     return 0;
+#endif
 }

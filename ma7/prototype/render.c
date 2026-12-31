@@ -5,7 +5,7 @@
  *   -> OpenArgInit/Open/Standby/WaitReady -> volume -> Start
  *   -> loop Mapi_EmuGenerate(desc, chunk) (mode 0: manual PCM pull)
  */
-#include <windows.h>
+#include "ma7_win32.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,35 +67,21 @@ static void write_wav(const char *path, short *pcm, int frames, int rate) {
     fwrite(hdr,1,44,f); fwrite(pcm,1,data_bytes,f); fclose(f);
 }
 
-static void set_engine_dir(void) {
-    char exe[MAX_PATH] = {0}, dir[MAX_PATH] = {0};
-    if (GetModuleFileNameA(NULL, exe, MAX_PATH)) {
-        strncpy(dir, exe, MAX_PATH - 1);
-        for (int i = 0; i < 8; i++) {
-            char *s = strrchr(dir, '\\');
-            if (!s) break;
-            *s = 0;
-            char p[MAX_PATH];
-            snprintf(p, sizeof p, "%s\\M7_EmuSmw7.dll", dir);
-            if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) { SetCurrentDirectoryA(dir); return; }
-        }
-    }
-    SetCurrentDirectoryA("D:\\Projects\\Other\\smaf-ma7re");
-}
+/* Engine directory resolution is shared via ma7_win32.h (ma7_set_engine_dir). */
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     if (argc < 3) { printf("usage: render <mid|mmf> <out.wav> [mode=0] [rate=48000] [fmt=4|1] [secs=5] [f0c=0] [dir]\n"); return 2; }
     const char *file = argv[1], *out = argv[2];
     char inAbs[MAX_PATH], outAbs[MAX_PATH];
-    GetFullPathNameA(file, MAX_PATH, inAbs, NULL); file = inAbs;
-    GetFullPathNameA(out, MAX_PATH, outAbs, NULL); out = outAbs;
+    ma7_get_full_path(file, inAbs, sizeof inAbs); file = inAbs;
+    ma7_get_full_path(out, outAbs, sizeof outAbs); out = outAbs;
     int mode = argc > 3 ? atoi(argv[3]) : 0;
     int rate = argc > 4 ? atoi(argv[4]) : 48000;
     int fmt = argc > 5 ? atoi(argv[5]) : 4;
     double secs = argc > 6 ? atof(argv[6]) : 5.0;
     int f0c = argc > 7 ? atoi(argv[7]) : 0;
-    if (argc > 8) SetCurrentDirectoryA(argv[8]); else set_engine_dir();
+    if (argc > 8) SetCurrentDirectoryA(argv[8]); else ma7_set_engine_dir();
     HMODULE h = LoadLibraryA("M7_EmuSmw7.dll"); if (!h) { printf("LoadLibrary failed %lu\n", GetLastError()); return 1; }
 #define GP(n) GetProcAddress(h, n)
     PFN_EmuInit pEmuInit = (PFN_EmuInit)GP("Mapi_EmuInitialize");

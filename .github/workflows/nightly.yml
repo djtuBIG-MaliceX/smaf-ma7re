@@ -1,0 +1,326 @@
+name: Nightly Build
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '**/*.c'
+      - '**/*.h'
+      - '**/CMakeLists.txt'
+      - 'CMakeLists.txt'
+      - 'ma7/gui/serve.py'
+      - 'ma7/gui/static/**'
+      - 'ma7/prototype/*.bin'
+      - '.github/workflows/nightly.yml'
+  pull_request:
+    paths:
+      - '**/*.c'
+      - '**/*.h'
+      - '**/CMakeLists.txt'
+      - 'CMakeLists.txt'
+      - 'ma7/gui/serve.py'
+      - 'ma7/gui/static/**'
+      - 'ma7/prototype/*.bin'
+      - '.github/workflows/nightly.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-x86-msvc:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Configure 32-bit Release (MSVC)
+        run: cmake -S . -B build-win32-msvc -A Win32
+
+      - name: Build 32-bit Release (MSVC)
+        run: cmake --build build-win32-msvc --config Release --parallel
+
+      - name: Smoke-test 32-bit binaries
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exes = 'ma7player','ma7live','live4','livectl','cbprobe','render','gen_table','gen_cc'
+          foreach ($name in $exes) {
+            $path = "ma7/prototype/$name.exe"
+            if (-not (Test-Path $path)) { throw "Missing build output: $path" }
+            $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path $path).Path)
+            $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+            $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+            if ($machine -ne 0x14C) { throw "$path is not an x86 PE (machine=0x$($machine.ToString('X4')))" }
+          }
+          & ma7/prototype/ma7player.exe --help > $null
+          if ($LASTEXITCODE -ne 0) { throw "ma7player --help failed (exit $LASTEXITCODE)" }
+          & ma7/prototype/ma7live.exe --help > $null
+          if ($LASTEXITCODE -ne 0) { throw "ma7live --help failed (exit $LASTEXITCODE)" }
+          # CI has no proprietary engine DLLs: render must fail cleanly with the documented JSON error.
+          $PSNativeCommandUseErrorActionPreference = $false
+          $out = (& ma7/prototype/ma7player.exe ma7/samples/minimal.mid no_engine.wav 1 0 127 | Out-String)
+          $rc = $LASTEXITCODE
+          if ($rc -ne 1 -or $out -notmatch 'load M7_EmuSmw7.dll failed') {
+            throw "unexpected missing-engine result (exit $rc): $out"
+          }
+          if (Test-Path no_engine.wav) { Remove-Item no_engine.wav }
+
+      - name: Test GUI metadata parser (no engine required)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $py = @'
+          import sys, os
+          sys.path.insert(0, os.path.join('ma7', 'gui'))
+          import serve
+          names = [f for f in os.listdir(serve.SAMPLES)
+                   if f.lower().endswith(('.mid', '.mmf', '.smf', '.spf', '.saf'))]
+          assert len(names) >= 16, names
+          info = serve.file_info('minimal.mid')
+          assert info['type'] == 'SMF' and info['note_count'] > 0, info
+          mmf = serve.file_info('sample2.mmf')
+          assert mmf['type'] == 'SMAF (MMF)' and mmf['format'] == 1, mmf
+          print('gui parser ok')
+          '@
+          $py | python -
+
+      - name: Package Windows x86 MSVC archive
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'smaf-ma7re-windows-x86-msvc'
+          $stage = "stage/$name"
+          $exes = 'ma7player','ma7live','live4','livectl','cbprobe','render','gen_table','gen_cc'
+          New-Item -ItemType Directory -Force -Path "$stage/ma7/prototype", "$stage/ma7/gui/static", "$stage/ma7/samples", dist | Out-Null
+          foreach ($exe in $exes) { Copy-Item "ma7/prototype/$exe.exe" "$stage/ma7/prototype/" }
+          Copy-Item ma7/prototype/setup.bin, ma7/prototype/startblob.bin, ma7/prototype/table.bin, ma7/prototype/drum.bin, ma7/prototype/cctab.bin "$stage/ma7/prototype/"
+          Copy-Item ma7/gui/serve.py "$stage/ma7/gui/"
+          Copy-Item ma7/gui/static/index.html "$stage/ma7/gui/static/"
+          Copy-Item ma7/prototype/miditest.py "$stage/ma7/prototype/"
+          Copy-Item ma7/samples/* "$stage/ma7/samples/"
+          Copy-Item README.md, LICENSE.md, AGENTS.md, "ma7/FINDINGS.md" $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/$name.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smaf-ma7re-windows-x86-msvc
+          path: dist/smaf-ma7re-windows-x86-msvc.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-x86-mingw32:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: false
+          install: mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-make
+
+      - name: Configure and build 32-bit Release (mingw32)
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-win32-mingw32 -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-win32-mingw32 --parallel
+
+      - name: Smoke-test 32-bit binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exes = 'ma7player','ma7live','live4','livectl','cbprobe','render','gen_table','gen_cc'
+          foreach ($name in $exes) {
+            $path = "ma7/prototype/$name.exe"
+            if (-not (Test-Path $path)) { throw "Missing build output: $path" }
+            $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path $path).Path)
+            $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+            $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+            if ($machine -ne 0x14C) { throw "$path is not an x86 PE (machine=0x$($machine.ToString('X4')))" }
+          }
+          & ma7/prototype/ma7player.exe --help > $null
+          if ($LASTEXITCODE -ne 0) { throw "ma7player --help failed (exit $LASTEXITCODE)" }
+          & ma7/prototype/ma7live.exe --help > $null
+          if ($LASTEXITCODE -ne 0) { throw "ma7live --help failed (exit $LASTEXITCODE)" }
+          $PSNativeCommandUseErrorActionPreference = $false
+          $out = (& ma7/prototype/ma7player.exe ma7/samples/minimal.mid no_engine.wav 1 0 127 | Out-String)
+          $rc = $LASTEXITCODE
+          if ($rc -ne 1 -or $out -notmatch 'load M7_EmuSmw7.dll failed') {
+            throw "unexpected missing-engine result (exit $rc): $out"
+          }
+          if (Test-Path no_engine.wav) { Remove-Item no_engine.wav }
+
+      - name: Package Windows x86 MinGW32 archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'smaf-ma7re-windows-x86-mingw32'
+          $stage = "stage/$name"
+          $exes = 'ma7player','ma7live','live4','livectl','cbprobe','render','gen_table','gen_cc'
+          New-Item -ItemType Directory -Force -Path "$stage/ma7/prototype", "$stage/ma7/gui/static", "$stage/ma7/samples", dist | Out-Null
+          foreach ($exe in $exes) { Copy-Item "ma7/prototype/$exe.exe" "$stage/ma7/prototype/" }
+          Copy-Item ma7/prototype/setup.bin, ma7/prototype/startblob.bin, ma7/prototype/table.bin, ma7/prototype/drum.bin, ma7/prototype/cctab.bin "$stage/ma7/prototype/"
+          Copy-Item ma7/gui/serve.py "$stage/ma7/gui/"
+          Copy-Item ma7/gui/static/index.html "$stage/ma7/gui/static/"
+          Copy-Item ma7/prototype/miditest.py "$stage/ma7/prototype/"
+          Copy-Item ma7/samples/* "$stage/ma7/samples/"
+          Copy-Item README.md, LICENSE.md, AGENTS.md, "ma7/FINDINGS.md" $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/$name.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smaf-ma7re-windows-x86-mingw32
+          path: dist/smaf-ma7re-windows-x86-mingw32.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  linux-x86-gcc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Install 32-bit x86 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build gcc gcc-multilib libc6-dev-i386 file python3
+
+      - name: Configure 32-bit Linux Release build
+        run: cmake -S . -B build-linux-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-m32 -DCMAKE_EXE_LINKER_FLAGS=-m32
+
+      - name: Build 32-bit Linux players and tools
+        run: cmake --build build-linux-x86 --parallel
+
+      - name: Smoke-test 32-bit Linux binaries
+        run: |
+          set -euo pipefail
+          for exe in ma7player ma7live live4 livectl cbprobe render gen_table gen_cc; do
+            test -x "ma7/prototype/$exe"
+            file "ma7/prototype/$exe" | grep -q "ELF 32-bit"
+          done
+          ./ma7/prototype/ma7player --help | grep -q "Usage:"
+          ./ma7/prototype/ma7live --help >/dev/null
+          ./ma7/prototype/ma7live --list | grep -q "MIDI input devices: 0"
+          set +e
+          ./ma7/prototype/ma7live >/dev/null 2>&1
+          rc=$?
+          set -e
+          test "$rc" -eq 1
+          set +e
+          out=$(./ma7/prototype/ma7player ma7/samples/minimal.mid no_engine.wav 1 0 127)
+          rc=$?
+          set -e
+          echo "$out"
+          test "$rc" -eq 1
+          echo "$out" | grep -q "load M7_EmuSmw7.dll failed"
+          rm -f no_engine.wav
+
+      - name: Test GUI metadata parser (no engine required)
+        run: |
+          python3 - <<'PY'
+          import sys, os
+          sys.path.insert(0, os.path.join('ma7', 'gui'))
+          import serve
+          names = [f for f in os.listdir(serve.SAMPLES)
+                   if f.lower().endswith(('.mid', '.mmf', '.smf', '.spf', '.saf'))]
+          assert len(names) >= 16, names
+          info = serve.file_info('minimal.mid')
+          assert info['type'] == 'SMF' and info['note_count'] > 0, info
+          mmf = serve.file_info('sample2.mmf')
+          assert mmf['type'] == 'SMAF (MMF)' and mmf['format'] == 1, mmf
+          print('gui parser ok')
+          PY
+
+      - name: Package 32-bit Linux archive
+        run: |
+          set -euo pipefail
+          name=smaf-ma7re-linux-x86
+          stage=stage/$name
+          mkdir -p "$stage/ma7/prototype" "$stage/ma7/gui/static" "$stage/ma7/samples" dist
+          for exe in ma7player ma7live live4 livectl cbprobe render gen_table gen_cc; do
+            cp "ma7/prototype/$exe" "$stage/ma7/prototype/"
+          done
+          cp ma7/prototype/setup.bin ma7/prototype/startblob.bin ma7/prototype/table.bin ma7/prototype/drum.bin ma7/prototype/cctab.bin "$stage/ma7/prototype/"
+          cp ma7/gui/serve.py "$stage/ma7/gui/"
+          cp ma7/gui/static/index.html "$stage/ma7/gui/static/"
+          cp ma7/prototype/miditest.py "$stage/ma7/prototype/"
+          cp ma7/samples/* "$stage/ma7/samples/"
+          cp README.md LICENSE.md AGENTS.md ma7/FINDINGS.md "$stage/"
+          tar -C stage -czf "dist/$name.tar.gz" "$name"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smaf-ma7re-linux-x86
+          path: dist/smaf-ma7re-linux-x86.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs:
+      - windows-x86-msvc
+      - windows-x86-mingw32
+      - linux-x86-gcc
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: smaf-ma7re-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -lh
+          sha256sum smaf-ma7re-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish or update Nightly release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<EOF
+          Automated nightly build from commit [\`${GITHUB_SHA}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}) on \`${GITHUB_REF_NAME}\`.
+
+          Assets:
+          - \`smaf-ma7re-windows-x86-msvc.zip\` - 32-bit Windows harnesses, data blobs, GUI server and sample fixtures built with MSVC
+          - \`smaf-ma7re-windows-x86-mingw32.zip\` - 32-bit Windows harnesses, data blobs, GUI server and sample fixtures built with MinGW-w64
+          - \`smaf-ma7re-linux-x86.tar.gz\` - 32-bit Linux x86 harnesses built with gcc (native PE loader maps the x86 engine DLLs without Wine), data blobs, GUI server and sample fixtures
+          - \`SHA256SUMS\` - SHA-256 checksums
+
+          Archives contain the harnesses, runtime data blobs (\`setup.bin\`, \`startblob.bin\`, \`table.bin\`, \`drum.bin\`, \`cctab.bin\`), GUI server, sample fixtures, \`miditest.py\`, and \`README.md\`/\`LICENSE.md\`/\`AGENTS.md\`/\`ma7/FINDINGS.md\`. They do **not** include the proprietary Yamaha engine DLLs (\`M7_EmuSmw7.dll\`, \`M7_EmuHw.dll\`) or generated WAV files: to run, unpack the archive and place the two DLLs in the archive root next to \`README.md\` (the harnesses walk up from \`ma7/prototype\` to find them). Offline rendering, live-note demos, generators and the GUI work on Windows x86 and Linux x86 without Wine. Python 3 is needed for the GUI server; the Linux archive also needs the 32-bit x86 glibc runtime (e.g. \`libc6:i386\` on Debian/Ubuntu). Windows-only: \`ma7live\` realtime WinMM MIDI/waveOut/keyboard mode, \`ma7player\` mode 1 (DirectSound) and \`--play\`.
+          EOF
+          gh release delete nightly --yes --cleanup-tag >/dev/null 2>&1 || true
+          gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/nightly" >/dev/null 2>&1 || true
+          gh release create nightly dist/smaf-ma7re-* dist/SHA256SUMS \
+            --target "${GITHUB_SHA}" \
+            --title "Nightly" \
+            --latest \
+            --notes-file release-notes.md

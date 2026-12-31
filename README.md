@@ -14,7 +14,8 @@ AGENTS.md               project / agent guide
 .gitignore
 ma7/
   FINDINGS.md           full reverse-engineering write-up + frontend plan
-  prototype/            C harness sources + data blobs + miditest.py (.exe build outputs are not tracked)
+  prototype/            C harness sources + data blobs + miditest.py (.exe / Linux build outputs are not tracked)
+                        ma7_win32.h (portable Win32/path helpers), ma7_linux_pe.c (native 32-bit PE loader + Win32 shims)
   gui/                  serve.py (HTTP bridge) + static/index.html (web GUI)
   samples/              small test .mid/.mmf files
 .work/                  untracked working area (RE captures, probe binaries, caches, downloads)
@@ -39,11 +40,13 @@ Both are required: `M7_EmuSmw7.dll` dynamically loads `M7_EmuHw.dll` during `Map
 
 ## Engine loading (repo root by default)
 
-Each harness calls `set_engine_dir()` at startup: it walks up from the executable's own folder until it finds `M7_EmuSmw7.dll`, changes to that directory and loads the engine. From `ma7\prototype\` this resolves to this repo root.
+Each harness calls `ma7_set_engine_dir()` (shared helper in `ma7/prototype/ma7_win32.h`) at startup: it walks up from the executable's own folder until it finds `M7_EmuSmw7.dll`, changes to that directory and loads the engine. From `ma7/prototype/` this resolves to this repo root. On Linux the engine DLLs are mapped into the native 32-bit process by the PE loader in `ma7/prototype/ma7_linux_pe.c` (no Wine needed).
 
 `render.exe` accepts an optional trailing `dir` argument to override the engine directory (e.g. another install).
 
-Requirements: Windows (x86 32-bit executables run on x64 via WOW64) and Python 3 for the GUI server and `miditest.py` (stdlib only). Rebuilding requires CMake and a 32-bit x86 compiler (MSYS2 mingw32 gcc, or 32-bit MSVC). **64-bit builds are not supported** - the Yamaha engine DLLs are 32-bit x86 and cannot be loaded by a 64-bit executable.
+Requirements: Windows x86 (32-bit executables run on x64 via WOW64) or Linux x86 (32-bit ELF via `gcc -m32`, gcc-multilib), plus Python 3 for the GUI server and `miditest.py` (stdlib only). Rebuilding requires CMake and a 32-bit x86 compiler (MSYS2 mingw32 gcc, 32-bit MSVC, or Linux `gcc -m32`). **64-bit builds are not supported** - the Yamaha engine DLLs are 32-bit x86 PE images and cannot be loaded by a 64-bit executable.
+
+On Linux x86, `ma7/prototype/ma7_linux_pe.c` maps the same Windows PE DLLs into the 32-bit process, applies base relocations and resolves their Win32 imports against built-in shims. Offline rendering (`ma7player` mode 0, `render`, `cbprobe`), live-note demos (`live4`, `livectl`, `ma7live --selftest`), the blob generators (`gen_table`, `gen_cc`) and the GUI (`serve.py`) all run natively without Wine. Windows-only: `ma7live` realtime WinMM MIDI/waveOut/keyboard mode, `ma7player` mode 1 (DirectSound) and `--play` (WinMM `PlaySound`). Running the prebuilt Linux binaries needs the 32-bit x86 glibc runtime (e.g. `libc6:i386` on Debian/Ubuntu; `gcc-multilib` additionally for building), and Python 3 for the GUI server.
 
 All examples below assume the current directory is the repo root (`D:\Projects\Other\smaf-ma7re`).
 
@@ -203,9 +206,16 @@ cmake -S . -B build
 cmake --build build --config Release
 ```
 
-The CMakeLists defaults the Visual Studio generator to the `Win32` platform when `-A` is not given, so `cmake -S . -B build` produces 32-bit x86 binaries. Passing `-A x64`, or using a 64-bit gcc, fails the 32-bit check. With MinGW, CMake links `winmm` for `ma7live` and `ma7player` and `m` for all harnesses; with MSVC, `winmm` is linked for those two targets and the CRT provides math functions.
+Linux x86 (32-bit ELF, Debian/Ubuntu: `sudo apt-get install gcc-multilib cmake ninja-build`; no Wine required):
 
-Build outputs: `ma7player.exe`, `ma7live.exe`, `live4.exe`, `livectl.exe`, `cbprobe.exe`, `render.exe`, `gen_table.exe`, `gen_cc.exe` in `ma7\prototype\`.
+```
+cmake -S . -B build-linux-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-linux-x86 --parallel
+```
+
+The CMakeLists defaults the Visual Studio generator to the `Win32` platform when `-A` is not given, so `cmake -S . -B build` produces 32-bit x86 binaries. On Linux hosts it defaults to `-m32` flags (you can also pass `-DCMAKE_C_FLAGS=-m32 -DCMAKE_EXE_LINKER_FLAGS=-m32` explicitly). Passing `-A x64`, or using a 64-bit gcc, fails the 32-bit check. With MinGW, CMake links `winmm` for `ma7live` and `ma7player` and `m` for all harnesses; with MSVC, `winmm` is linked for those two targets and the CRT provides math functions. On Linux, the harnesses link `m`, `Threads::Threads` and the native PE loader (`ma7_linux_pe.c`).
+
+Build outputs: `ma7player.exe`, `ma7live.exe`, `live4.exe`, `livectl.exe`, `cbprobe.exe`, `render.exe`, `gen_table.exe`, `gen_cc.exe` in `ma7\prototype\` on Windows; extensionless `ma7player`, `ma7live`, `live4`, `livectl`, `cbprobe`, `render`, `gen_table`, `gen_cc` in `ma7/prototype/` on Linux (`serve.py` picks the suffix for the host platform). The GitHub Actions workflow `.github/workflows/nightly.yml` builds Windows x86 with MSVC and MinGW32 and Linux x86 with gcc, runs engine-free smoke tests, and updates the `nightly` release on pushes to `main`.
 
 ## 8. Known limitations
 
@@ -213,4 +223,5 @@ Build outputs: `ma7player.exe`, `ma7live.exe`, `live4.exe`, `livectl.exe`, `cbpr
 - CC10 pan is audible in stereo after the `hw_stereo.h` routing fix (the engine's default direct-route/3D bus channel setup folds output to mono; see FINDINGS §6).
 - Not implemented: aftertouch, portamento, RPN/NRPN, SysEx. GM channel 10 drums use `drum.bin` (engine-probed, program-independent; notes 35..81, silent outside the GM drum range), as per MCP-MA7 playback.
 - Engine allows only one SMF melody slot at a time.
+- Linux x86 build: offline engine paths run natively via `ma7_linux_pe.c`; `ma7live` realtime MIDI/waveOut/keyboard mode, `ma7player` mode 1 (DirectSound) and `--play` are Windows-only.
 - `ma7live` engine sample rate is fixed at 48 kHz (blobs probed at 48 kHz); MIDI/audio device, buffering and the initial reverb send are runtime CLI options (`--midi-device`, `--no-midi`, `--no-keyboard`, `--buffer-ms`, `--buffers`, `--reverb`). Default reverb send comes from `setup.bin` strip init (0xc4 → 17/31); `--reverb 0` gives a dry mix.

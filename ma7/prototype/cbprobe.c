@@ -2,7 +2,7 @@
  * Usage: ma7player <in.mid|in.mmf|in.spf|in.saf> <out.wav> [maxsecs=30] [transpose=0] [volume=127] [mode=0] [rate=48000]
  * Auto-detects SMF (MThd -> fmt 4) / SMAF MMF (MMMD -> fmt 1); renders PCM via Mapi_EmuGenerate (mode 0),
  * stops after the sequence-end callback plus a short tail, writes 16-bit stereo WAV, prints one JSON line. */
-#include <windows.h>
+#include "ma7_win32.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,8 +55,8 @@ static int detect_fmt(const char *path, const unsigned char *b, int len) {
     if (len >= 4 && !memcmp(b, "MThd", 4)) return 4;   /* Standard MIDI File -> Mapi type 3 */
     if (len >= 4 && !memcmp(b, "MMMD", 4)) return 1;   /* SMAF MMF */
     const char *e = strrchr(path, '.'); if (e) {
-        if (!_stricmp(e, ".spf")) return 13;
-        if (!_stricmp(e, ".saf")) return 14;
+        if (!ma7_stricmp(e, ".spf")) return 13;
+        if (!ma7_stricmp(e, ".saf")) return 14;
     }
     return 4;
 }
@@ -69,28 +69,15 @@ static void write_wav(const char *path, short *pcm, int frames, int rate) {
     memcpy(hdr+36, "data", 4); *(int*)(hdr+40) = frames*4;
     fwrite(hdr, 1, 44, f); fwrite(pcm, 4, frames, f); fclose(f);
 }
-static void set_engine_dir(void) {
-    char exe[MAX_PATH] = {0}, dir[MAX_PATH] = {0};
-    if (GetModuleFileNameA(NULL, exe, MAX_PATH)) {
-        strncpy(dir, exe, MAX_PATH - 1);
-        for (int i = 0; i < 8; i++) {
-            char *s = strrchr(dir, '\\');
-            if (!s) break;
-            *s = 0;
-            char p[MAX_PATH];
-            snprintf(p, sizeof p, "%s\\M7_EmuSmw7.dll", dir);
-            if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) { SetCurrentDirectoryA(dir); return; }
-        }
-    }
-    SetCurrentDirectoryA("D:\\Projects\\Other\\smaf-ma7re");
-}
+/* Engine directory resolution is shared via ma7_win32.h (ma7_set_engine_dir). */
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     if (argc < 3) return 2;
     char inAbs[MAX_PATH], outAbs[MAX_PATH];
     const char *file = argv[1], *out = argv[2];
-    { char tmp[MAX_PATH]; GetFullPathNameA(argv[1], MAX_PATH, inAbs, NULL); file = inAbs; GetFullPathNameA(argv[2], MAX_PATH, outAbs, NULL); out = outAbs; (void)tmp; }
+    ma7_get_full_path(argv[1], inAbs, sizeof inAbs); file = inAbs;
+    ma7_get_full_path(argv[2], outAbs, sizeof outAbs); out = outAbs;
     double maxsecs = argc > 3 ? atof(argv[3]) : 30.0;
     int transpose = argc > 4 ? atoi(argv[4]) : 0;
     int volume = argc > 5 ? atoi(argv[5]) : 127;
@@ -99,7 +86,7 @@ int main(int argc, char **argv) {
     int start_tick = argc > 8 ? atoi(argv[8]) : 0;
     if (transpose < -12) transpose = -12; if (transpose > 12) transpose = 12;
     if (volume < 0) volume = 0; if (volume > 127) volume = 127;
-    set_engine_dir();
+    ma7_set_engine_dir();
     HMODULE h = LoadLibraryA("M7_EmuSmw7.dll"); if (!h) { printf("{\"error\":\"load M7_EmuSmw7.dll failed\"}\n"); return 1; }
 #define GP(n) GetProcAddress(h, n)
     PFN_EmuInit pEmuInit=(PFN_EmuInit)GP("Mapi_EmuInitialize");

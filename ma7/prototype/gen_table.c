@@ -5,7 +5,7 @@
  * Usage: gen_table [out] [pmin] [pmax] [nmin] [nmax] [chan]
  *   chan 0   -> writes full 128*128*11 table (table.bin, 180224 B)
  *   chan !=0 -> GM channel-9 drum kit probe (program-independent): writes compact 128*11 (drum.bin, 1408 B, notes 35..81 mapped) */
-#include <windows.h>
+#include "ma7_win32.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -84,28 +84,14 @@ static int extract_regs(const unsigned char *bs, int len, unsigned char out[11])
     if (have0 && have1) { memcpy(out, cur, 11); return 1; }
     return 0;
 }
-static void set_engine_dir(void) {
-    char exe[MAX_PATH] = {0}, dir[MAX_PATH] = {0};
-    if (GetModuleFileNameA(NULL, exe, MAX_PATH)) {
-        strncpy(dir, exe, MAX_PATH - 1);
-        for (int i = 0; i < 8; i++) {
-            char *s = strrchr(dir, '\\');
-            if (!s) break;
-            *s = 0;
-            char p[MAX_PATH];
-            snprintf(p, sizeof p, "%s\\M7_EmuSmw7.dll", dir);
-            if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) { SetCurrentDirectoryA(dir); return; }
-        }
-    }
-    SetCurrentDirectoryA("D:\\Projects\\Other\\smaf-ma7re");
-}
+/* Engine directory resolution is shared via ma7_win32.h (ma7_set_engine_dir). */
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     char outbuf[MAX_PATH + 32];
-    { GetModuleFileNameA(NULL, outbuf, MAX_PATH); char *s = strrchr(outbuf, '\\'); if (s) s[1] = 0; strncat(outbuf, "table.bin", sizeof(outbuf) - strlen(outbuf) - 1); }
+    { char dir[MAX_PATH]; if (ma7_exe_dir(dir, sizeof dir)) snprintf(outbuf, sizeof outbuf, "%stable.bin", dir); else snprintf(outbuf, sizeof outbuf, "table.bin"); }
     const char *outfn = argc > 1 ? argv[1] : outbuf;
-    set_engine_dir();
+    ma7_set_engine_dir();
     HMODULE h = LoadLibraryA("M7_EmuSmw7.dll"); if (!h) return 1;
 #define GP(n) GetProcAddress(h, n)
     PFN_EmuInit pEmuInit=(PFN_EmuInit)GP("Mapi_EmuInitialize");

@@ -1,6 +1,6 @@
 /* gen_cc.c - probe engine channel-strip register encodings for CC7 volume, CC10 pan, pitch bend.
  * Output cctab.bin = 128 bytes cc7->reg0x0c, 128 bytes cc10->reg0x0d, 16384*2 bytes bend->(reg0x10,reg0x11). */
-#include <windows.h>
+#include "ma7_win32.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -88,28 +88,14 @@ static int probe_case(unsigned char *smf, unsigned char *arg, int hasCC7, int cc
     pStop(hMel); pClose(hMel); pUnload(hMel);
     return n;
 }
-static void set_engine_dir(void) {
-    char exe[MAX_PATH] = {0}, dir[MAX_PATH] = {0};
-    if (GetModuleFileNameA(NULL, exe, MAX_PATH)) {
-        strncpy(dir, exe, MAX_PATH - 1);
-        for (int i = 0; i < 8; i++) {
-            char *s = strrchr(dir, '\\');
-            if (!s) break;
-            *s = 0;
-            char p[MAX_PATH];
-            snprintf(p, sizeof p, "%s\\M7_EmuSmw7.dll", dir);
-            if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) { SetCurrentDirectoryA(dir); return; }
-        }
-    }
-    SetCurrentDirectoryA("D:\\Projects\\Other\\smaf-ma7re");
-}
+/* Engine directory resolution is shared via ma7_win32.h (ma7_set_engine_dir). */
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     char outbuf[MAX_PATH + 32];
-    { GetModuleFileNameA(NULL, outbuf, MAX_PATH); char *s = strrchr(outbuf, '\\'); if (s) s[1] = 0; strncat(outbuf, "cctab.bin", sizeof(outbuf) - strlen(outbuf) - 1); }
+    { char dir[MAX_PATH]; if (ma7_exe_dir(dir, sizeof dir)) snprintf(outbuf, sizeof outbuf, "%scctab.bin", dir); else snprintf(outbuf, sizeof outbuf, "cctab.bin"); }
     const char *outfn = argc > 1 ? argv[1] : outbuf;
-    set_engine_dir();
+    ma7_set_engine_dir();
     HMODULE h = LoadLibraryA("M7_EmuSmw7.dll"); if (!h) return 1;
 #define GP(n) GetProcAddress(h, n)
     PFN_EmuInit pEmuInit=(PFN_EmuInit)GP("Mapi_EmuInitialize");

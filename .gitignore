@@ -14,3 +14,11 @@ __pycache__/
 /build/
 /build-*/
 ma7/gui/cache/
+/ma7/prototype/cbprobe
+/ma7/prototype/gen_cc
+/ma7/prototype/gen_table
+/ma7/prototype/live4
+/ma7/prototype/livectl
+/ma7/prototype/ma7live
+/ma7/prototype/ma7player
+/ma7/prototype/render

@@ -1,26 +1,12 @@
 /* live4.c - MA7 live-synth driver prototype: engine init + fixed setup replay + per-note port-4 stream injection.
  * Scripted demonstration: plays scale, chord, velocity test, program change; writes WAV. */
-#include <windows.h>
+#include "ma7_win32.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
 
-static void set_engine_dir(void) {
-    char exe[MAX_PATH] = {0}, dir[MAX_PATH] = {0};
-    if (GetModuleFileNameA(NULL, exe, MAX_PATH)) {
-        strncpy(dir, exe, MAX_PATH - 1);
-        for (int i = 0; i < 8; i++) {
-            char *s = strrchr(dir, '\\');
-            if (!s) break;
-            *s = 0;
-            char p[MAX_PATH];
-            snprintf(p, sizeof p, "%s\\M7_EmuSmw7.dll", dir);
-            if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) { SetCurrentDirectoryA(dir); return; }
-        }
-    }
-    SetCurrentDirectoryA("D:\\Projects\\Other\\smaf-ma7re");
-}
+/* Engine directory resolution is shared via ma7_win32.h (ma7_set_engine_dir). */
 
 
 typedef struct { int kind, rate; unsigned char mode, pad[3]; int f0c, f10, f14, f18; short h[24]; int f3c, f40; unsigned char f44; } EmuCfg;
@@ -43,9 +29,7 @@ static PFN_EmuGenerate pGenerate; static PFN_Port4 pPort4; static PFN_HwWrite pR
 static char g_dir[MAX_PATH + 2];
 static void init_g_dir(void) {
     if (g_dir[0]) return;
-    GetModuleFileNameA(NULL, g_dir, MAX_PATH);
-    char *s = strrchr(g_dir, '\\');
-    if (s) s[1] = 0;
+    if (!ma7_exe_dir(g_dir, sizeof g_dir)) snprintf(g_dir, sizeof g_dir, "./");
 }
 
 static int rate = 48000, chunk = 480;
@@ -72,7 +56,7 @@ static void replay_blob(const unsigned char *b, int len) {
     for (int i = 0; i + 1 < len; i += 2) pRawWrite(b[i], b[i+1]);
 }
 static int live_init(const char *hw_blob, const char *start_blob) {
-    set_engine_dir();
+    ma7_set_engine_dir();
     HMODULE h = LoadLibraryA("M7_EmuSmw7.dll"); if (!h) return -1;
 #define GP(n) GetProcAddress(h, n)
     PFN_EmuInit pEmuInit=(PFN_EmuInit)GP("Mapi_EmuInitialize");

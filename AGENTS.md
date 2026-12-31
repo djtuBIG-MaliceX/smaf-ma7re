@@ -13,10 +13,10 @@ Reverse-engineered harnesses for Yamaha's MA7 SMAF/SMF emulation core (2005 Yama
 
 - **Never commit the Yamaha DLLs.** `M7_EmuSmw7.dll` and `M7_EmuHw.dll` in the repo root are proprietary, git-ignored, and documented by SHA-256 in `README.md`. Never modify or delete them, and never modify the Yamaha install directory. If they are missing from the working tree, the harnesses cannot run.
 - **`ma7/` is the tracked project; `.work/` is untracked scratch.** Do not put needed/user-facing files under `.work/`. `.work/` holds RE captures (`re/`), research probe binaries, old caches, and downloaded validation files.
-- **32-bit Windows target** (x86 PE) running on x64 via WOW64. **Must use a 32-bit x86 compiler; 64-bit builds are not supported** (the engine DLLs are 32-bit and cannot load in a 64-bit process). Use CMake from the repo root (below); CMake fails if `CMAKE_SIZEOF_VOID_P` is not 4. For the MSYS2 mingw32 toolchain use the bash wrapper and `-G "MinGW Makefiles"`; calling `mingw32/bin/gcc.exe` directly fails because the mount prefix is missing.
-- **Engine directory = repo root.** Every harness calls `set_engine_dir()`, which walks up from the executable's folder until it finds `M7_EmuSmw7.dll`, chdirs there and loads it; `M7_EmuSmw7.dll` dynamically loads `M7_EmuHw.dll` from the same folder during `Mapi_EmuInitialize`. Do not reintroduce hardcoded `C:\Program Files...` paths.
-- **Runtime data paths are exe-relative.** `setup.bin`, `startblob.bin`, `table.bin`, `drum.bin`, `cctab.bin` and generated WAVs (`live4.wav`, `live_selftest.wav`, `livectl.wav`) are resolved from the executable's own folder via `GetModuleFileNameA(NULL, ...)`, not from cwd or `.work/`.
-- **Generated outputs stay out of git**: `*.exe`, `*.wav`, `build/`, `build-*/`, `ma7/gui/cache/`, `__pycache__/` are git-ignored. Never commit executable binaries; build outputs go into `ma7/prototype/`. When smoke-testing, delete generated WAVs afterwards.
+- **32-bit x86 target (Windows and Linux).** Windows builds are 32-bit PE executables (run on x64 via WOW64); Linux builds are native 32-bit ELF executables. **Must use a 32-bit x86 compiler; 64-bit builds are not supported** (the engine DLLs are 32-bit PE and the Linux loader is 32-bit only). Use CMake from the repo root (below); CMake fails if `CMAKE_SIZEOF_VOID_P` is not 4. For the MSYS2 mingw32 toolchain use the bash wrapper and `-G "MinGW Makefiles"`; calling `mingw32/bin/gcc.exe` directly fails because the mount prefix is missing.
+- **Engine directory = repo root.** Every harness calls `ma7_set_engine_dir()` (shared in `ma7/prototype/ma7_win32.h`), which walks up from the executable's folder until it finds `M7_EmuSmw7.dll`, chdirs there and loads it; `M7_EmuSmw7.dll` dynamically loads `M7_EmuHw.dll` from the same folder during `Mapi_EmuInitialize`. Do not reintroduce hardcoded `C:\Program Files...` paths. On Linux the same PE DLLs are mapped into the 32-bit process by `ma7_linux_pe.c` (no Wine). Source files include `ma7_win32.h` instead of `<windows.h>`; Windows-only blocks (`ma7live` WinMM realtime, `ma7player` mode 1/`--play`) are guarded with `#ifdef _WIN32`.
+- **Runtime data paths are exe-relative.** `setup.bin`, `startblob.bin`, `table.bin`, `drum.bin`, `cctab.bin` and generated WAVs (`live4.wav`, `live_selftest.wav`, `livectl.wav`) are resolved from the executable's own folder via `ma7_exe_dir()` (`GetModuleFileNameA(NULL, ...)` on Windows / `/proc/self/exe` on Linux), not from cwd or `.work/`.
+- **Generated outputs stay out of git**: `*.exe`, `*.wav`, `build/`, `build-*/`, `ma7/gui/cache/`, `__pycache__/`, and the extensionless Linux binaries in `ma7/prototype/` (`ma7player`, `ma7live`, `live4`, `livectl`, `cbprobe`, `render`, `gen_table`, `gen_cc`) are git-ignored. Never commit executable binaries; build outputs go into `ma7/prototype/`. When smoke-testing, delete generated WAVs afterwards.
 - **GUI paths are structural, not absolute**: `serve.py` derives `WORK = dirname(HERE)` where `HERE = ma7/gui`, so `SAMPLES = ma7/samples`, `PROTO = ma7/prototype`, `CACHE = ma7/gui/cache`, `STATIC = ma7/gui/static`. Keep that layout if moving things.
 - When moving/renaming files, update `README.md`, this file and `ma7/FINDINGS.md` together.
 
@@ -42,6 +42,10 @@ ma7/
     *.exe                      build outputs (not tracked; produced by CMake into this folder)
     hw_stereo.h                shared helper: re-dispatch Hw port-4 strip/master routing after engine Open
                                (engine sets direct-route/3D bus channel setup -> mono fold; clears it to L/R pan)
+    ma7_win32.h                portable Win32/path compatibility header: shared engine-dir/exe-dir helpers,
+                               Win32 declarations, minimal PE32 structs for the Linux build
+    ma7_linux_pe.c             Linux x86 only: native 32-bit PE loader (map/relocate/imports/DllMain) + Win32
+                               import shims letting the engine DLLs run without Wine
     miditest.py                WinMM MIDI loopback sender (device 2 → live synth input 0)
     setup.bin, startblob.bin, table.bin, drum.bin, cctab.bin   runtime data blobs
   gui/
@@ -54,6 +58,15 @@ ma7/
 ## Build
 
 CMake is the build system; configure from the repo root. **A 32-bit x86 compiler is required; 64-bit builds are not supported** and CMake exits with an error when `CMAKE_SIZEOF_VOID_P` is not 4. Build outputs go into the build tree (e.g. `build-win32/Release/*.exe`) and are also copied to `ma7/prototype/` (all git-ignored) so the GUI finds them. Runtime blobs (`setup.bin`, `startblob.bin`, `table.bin`, `drum.bin`, `cctab.bin`) are copied next to the build-tree executables as well, so both locations are runnable.
+
+Linux x86 (32-bit ELF, gcc-multilib; no Wine):
+
+```bash
+cmake -S . -B build-linux-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-linux-x86 --parallel
+```
+
+The CMakeLists defaults to `-m32` flags on Linux hosts; explicit `-DCMAKE_C_FLAGS=-m32 -DCMAKE_EXE_LINKER_FLAGS=-m32` also works. Linux outputs are extensionless in `ma7/prototype/` (git-ignored); `serve.py` selects the platform binary names. CI (`.github/workflows/nightly.yml`) builds `windows-x86-msvc`, `windows-x86-mingw32` and `linux-x86-gcc` jobs, runs engine-free smoke tests (`--help`, missing-DLL error JSON, GUI `/api/files` + `/api/info` parser), and publishes/updates the `nightly` GitHub release on `main` pushes and `workflow_dispatch`.
 
 MSYS2 mingw32 (recommended):
 
@@ -145,7 +158,7 @@ Root-DLL proof: if `M7_EmuHw.dll` is temporarily missing from the repo root, `ma
 
 ## GUI architecture (`ma7/gui/`)
 
-- `serve.py` — Python 3 stdlib only (`http.server`). Paths: `HERE = ma7/gui`; `WORK = dirname(HERE) = ma7`; `SAMPLES = ma7/samples`; `PROTO = ma7/prototype`; `CACHE = ma7/gui/cache` (auto-created); `STATIC = ma7/gui/static`; `PLAYER = ma7/prototype/ma7player.exe`; `LIVE = ma7/prototype/live4.exe`.
+- `serve.py` — Python 3 stdlib only (`http.server`). Paths: `HERE = ma7/gui`; `WORK = dirname(HERE) = ma7`; `SAMPLES = ma7/samples`; `PROTO = ma7/prototype`; `CACHE = ma7/gui/cache` (auto-created); `STATIC = ma7/gui/static`; `PLAYER = ma7/prototype/ma7player[.exe]`; `LIVE = ma7/prototype/live4[.exe]` (`.exe` on Windows, extensionless on Linux).
 - Parses SMF in Python: format 0/1/2, division, tempo map, notes (with track/channel/program/velocity), CC7/CC10/reverb, track names, GM program names, durations. MMF parser reads chunk headers (`MMMD`/`CNTI`/`OPDA`/`MTR`) and printable strings/title only.
 - Rendering: `subprocess` call to `ma7player.exe <file> <cache.wav> <secs> <transpose> <volume> 0 <rate> <seek_ms>`, cached as `ma7/gui/cache/<sha1>.wav/.json` keyed on `["v2", name, mtime, max_sec, transpose, volume, seek, rate]`. `/api/live` runs `live4.exe` and copies `ma7/prototype/live4.wav` into cache as `live4.wav`.
 - Endpoints: `/` (index.html), `/api/files` (recursive scan of `SAMPLES` for `.mid/.mmf/.smf/.spf/.saf`), `/api/info?file=`, `/api/render?...`, `/api/live`, `/wav/<name>`.
@@ -164,6 +177,7 @@ Root-DLL proof: if `M7_EmuHw.dll` is temporarily missing from the repo root, `ma
 - CC10 pan works (audible L/R) after the `hw_stereo.h` routing fix (engine sets direct-route/3D bus routing at Open, which folds to mono; see FINDINGS §6).
 - Not implemented: aftertouch, portamento, RPN/NRPN, SysEx. GM channel 9 drums use `drum.bin` (engine-probed, program-independent; notes 35..81, silent outside the GM drum range).
 - Engine allows only one SMF melody slot at a time.
+- Linux x86 build: offline engine paths run natively through `ma7_linux_pe.c` (loader + Win32 shims); `ma7live` realtime WinMM MIDI/waveOut/keyboard mode, `ma7player` mode 1 (DirectSound) and `--play` are Windows-only.
 - `ma7live` sample rate is fixed at 48 kHz (blobs probed at 48 kHz). Runtime CLI options: `--list`, `--midi-device N`/`-d N`, `--no-midi`, `--no-keyboard`/`-K`, `--buffer-ms N` (default 10, 4..250), `--buffers N` (default 6, 2..32), `--reverb N` (0..127, initial reverb send override; 0 = dry), `--selftest`, `--help`. Audio loop uses `timeBeginPeriod(1)` + `Sleep(1)` and prints `underruns=` / `write_fail=` on exit.
 - `ma7live.c` `--selftest`, `live4.exe`, `livectl.exe` write their WAVs next to the exe (`ma7/prototype/*.wav`) — git-ignored; remove after testing.
 - All harnesses are 32-bit x86 PE; Frida/RE tools noted in `ma7/FINDINGS.md` are not required at runtime.
