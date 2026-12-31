@@ -188,7 +188,7 @@ Run while `ma7live.exe` is running. Opens WinMM MIDI out device 2 and sends a fi
 
 **You must use a 32-bit x86 compiler. 64-bit builds are not supported.** The engine DLLs are 32-bit x86 PE files, so a 64-bit executable cannot load them. CMake enforces this and stops with an error if `CMAKE_SIZEOF_VOID_P` is not 4 (i.e. if the compiler targets 64-bit). On x64 Windows the 32-bit executables run through WOW64.
 
-The executables are build outputs, not tracked in git (`*.exe` is git-ignored). CMake builds all harnesses from the repo root and writes them into `ma7\prototype\` so they sit next to the runtime data blobs and the GUI keeps finding them. Build out of source:
+The executables are build outputs, not tracked in git (`*.exe` is git-ignored). CMake builds all harnesses from the repo root, copies the binaries into `ma7\prototype\` so the GUI keeps finding them, and places the runtime data blobs (`setup.bin`, `startblob.bin`, `table.bin`, `drum.bin`, `cctab.bin`) next to the build-tree executables too, so files such as `build-win32\Release\ma7live.exe` are directly runnable from the repo root. Build out of source:
 
 MSYS2 mingw32 (recommended; run outside MSYS2 terminals via the bash wrapper):
 

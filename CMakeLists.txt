@@ -37,6 +37,7 @@ endif()
 
 set(MA7_TARGETS ma7player ma7live live4 livectl cbprobe render gen_table gen_cc)
 set(MA7_WINMM_TARGETS ma7player ma7live)
+set(MA7_RUNTIME_DATA setup.bin startblob.bin table.bin drum.bin cctab.bin)
 
 foreach(_target IN LISTS MA7_TARGETS)
     add_executable(${_target} "ma7/prototype/${_target}.c")
@@ -52,4 +53,12 @@ foreach(_target IN LISTS MA7_TARGETS)
             "$<TARGET_FILE:${_target}>"
             "${MA7_BIN_DIR}/$<TARGET_FILE_NAME:${_target}>"
         COMMENT "Copying $<TARGET_FILE_NAME:${_target}> to ma7/prototype")
+    # Runtime blobs are resolved relative to the executable itself, so also place them beside
+    # the build-tree executable (e.g. build-win32/Release/ma7live.exe) to make it directly runnable.
+    foreach(_data IN LISTS MA7_RUNTIME_DATA)
+        add_custom_command(TARGET ${_target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${MA7_BIN_DIR}/${_data}"
+                "$<TARGET_FILE_DIR:${_target}>/${_data}")
+    endforeach()
 endforeach()

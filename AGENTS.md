@@ -53,7 +53,7 @@ ma7/
 
 ## Build
 
-CMake is the build system; configure from the repo root. **A 32-bit x86 compiler is required; 64-bit builds are not supported** and CMake exits with an error when `CMAKE_SIZEOF_VOID_P` is not 4. Outputs are written to `ma7/prototype/*.exe` (git-ignored) so runtime data blobs stay next to the executables.
+CMake is the build system; configure from the repo root. **A 32-bit x86 compiler is required; 64-bit builds are not supported** and CMake exits with an error when `CMAKE_SIZEOF_VOID_P` is not 4. Build outputs go into the build tree (e.g. `build-win32/Release/*.exe`) and are also copied to `ma7/prototype/` (all git-ignored) so the GUI finds them. Runtime blobs (`setup.bin`, `startblob.bin`, `table.bin`, `drum.bin`, `cctab.bin`) are copied next to the build-tree executables as well, so both locations are runnable.
 
 MSYS2 mingw32 (recommended):
 
