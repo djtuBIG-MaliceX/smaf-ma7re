@@ -21,7 +21,7 @@ ma7/
 
 ## Excluded Yamaha files (not in git)
 
-The two Yamaha engine DLLs are proprietary and are **not committed**. Put them in this folder (repo root) next to `README.md`; the harnesses load them from there. Obtain them from a Yamaha ATS-MA7-SMAF install (2005 release).
+The two Yamaha engine DLLs are proprietary and are **not committed**. Put them in this folder (repo root) next to `README.md`; the harnesses load them from there. Obtain them from a Yamaha ATS-MA7-SMAF install.
 
 | File | Size (bytes) | SHA-256 |
 |---|---|---|
@@ -38,7 +38,7 @@ Both are required: `M7_EmuSmw7.dll` dynamically loads `M7_EmuHw.dll` during `Map
 
 ## Engine loading (repo root by default)
 
-Every harness calls `set_engine_dir()` at startup: it walks up from the executable's own folder until it finds `M7_EmuSmw7.dll`, changes to that directory and loads the engine. From `ma7\prototype\` this resolves to this repo root, i.e. the two DLLs next to this file. If no `M7_EmuSmw7.dll` is found while walking up, it falls back to `D:\Projects\Other\smaf-ma7re`.
+Each harness calls `set_engine_dir()` at startup: it walks up from the executable's own folder until it finds `M7_EmuSmw7.dll`, changes to that directory and loads the engine. From `ma7\prototype\` this resolves to this repo root.
 
 `render.exe` accepts an optional trailing `dir` argument to override the engine directory (e.g. another install).
 
@@ -185,30 +185,24 @@ Run while `ma7live.exe` is running. Opens WinMM MIDI out device 2 and sends a fi
 
 ## 7. Rebuilding
 
-Use the MSYS2 32-bit wrapper (direct `mingw32/bin/gcc.exe` fails):
+Use a 32-bit MSYS2 build environment. Below commands are if running outside of MSYS2 (eg: Terminal):
 
 ```
 /c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; gcc -O2 -o ma7player.exe ma7player.c -lwinmm -lm'
 ```
-Link flags: `ma7live.c` and `ma7player.c` need `-lwinmm -lm`; all other `.c` files need `-lm`. Rebuild everything:
+
+Link flags: `ma7live.c` and `ma7player.c` need `-lwinmm -lm`; all other `.c` files need `-lm`.
+
+Rebuild everything:
 
 ```
 /c/msys64/usr/bin/bash.exe -lc 'export PATH=/mingw32/bin:$PATH; cd /d/Projects/Other/smaf-ma7re/ma7/prototype; for f in *.c; do n=${f%.c}; libs="-lm"; { [ "$n" = ma7live ] || [ "$n" = ma7player ]; } && libs="-lwinmm -lm"; gcc -O2 -o $n.exe $f $libs; done'
 ```
 
-## 8. Untracked working area (`.work/`)
-
-`.work/` is git-ignored scratch from the reverse-engineering phase and is not needed to run the player/live/GUI:
-
-- `.work/re/` — REA/IDA decompiles, Frida traces, buslog register captures (`buslog_*.txt`), API slot maps.
-- `.work/prototype/` — research/RE harnesses: `buslog`, `getstream`, `getstream_fast`, `bench`, `dumpslots`, `slotmap`, `hwreplay`, `hwdbg`, `live1..3`, `probe1..12`.
-- `.work/samples/` — downloaded validation files (`dl_mmf/`, `dl_mid/`) and rendered WAVs.
-- `.work/gui/cache/` — old GUI render cache.
-
-## 9. Known limitations
+## 8. Known limitations
 
 - MMF note-level metadata is not parsed (engine plays MMF fine; GUI shows chunk/title metadata only).
 - CC10 pan is audible in stereo after the `hw_stereo.h` routing fix (the engine's default direct-route/3D bus channel setup folds output to mono; see FINDINGS §6).
-- Not implemented: aftertouch, portamento, RPN/NRPN, SysEx. GM channel 9 drums use `drum.bin` (engine-probed, program-independent; notes 35..81, silent outside the GM drum range).
+- Not implemented: aftertouch, portamento, RPN/NRPN, SysEx. GM channel 10 drums use `drum.bin` (engine-probed, program-independent; notes 35..81, silent outside the GM drum range), as per MCP-MA7 playback.
 - Engine allows only one SMF melody slot at a time.
 - `ma7live` engine sample rate is fixed at 48 kHz (blobs probed at 48 kHz); MIDI/audio device, buffering and the initial reverb send are runtime CLI options (`--midi-device`, `--no-midi`, `--no-keyboard`, `--buffer-ms`, `--buffers`, `--reverb`). Default reverb send comes from `setup.bin` strip init (0xc4 → 17/31); `--reverb 0` gives a dry mix.
