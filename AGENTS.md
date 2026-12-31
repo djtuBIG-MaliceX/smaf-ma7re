@@ -15,7 +15,7 @@ Reverse-engineered harnesses for Yamaha's MA7 SMAF/SMF emulation core (2005 Yama
 - **`ma7/` is the tracked project; `.work/` is untracked scratch.** Do not put needed/user-facing files under `.work/`. `.work/` holds RE captures (`re/`), research probe binaries, old caches, and downloaded validation files.
 - **32-bit Windows target** (x86 PE) running on x64 via WOW64. Build with MSYS2 mingw32 through the bash wrapper (below); calling `mingw32/bin/gcc.exe` directly fails because the mount prefix is missing.
 - **Engine directory = repo root.** Every harness calls `set_engine_dir()`, which walks up from the executable's folder until it finds `M7_EmuSmw7.dll`, chdirs there and loads it; `M7_EmuSmw7.dll` dynamically loads `M7_EmuHw.dll` from the same folder during `Mapi_EmuInitialize`. Do not reintroduce hardcoded `C:\Program Files...` paths.
-- **Runtime data paths are exe-relative.** `setup.bin`, `startblob.bin`, `table.bin`, `cctab.bin` and generated WAVs (`live4.wav`, `live_selftest.wav`, `livectl.wav`) are resolved from the executable's own folder via `GetModuleFileNameA(NULL, ...)`, not from cwd or `.work/`.
+- **Runtime data paths are exe-relative.** `setup.bin`, `startblob.bin`, `table.bin`, `drum.bin`, `cctab.bin` and generated WAVs (`live4.wav`, `live_selftest.wav`, `livectl.wav`) are resolved from the executable's own folder via `GetModuleFileNameA(NULL, ...)`, not from cwd or `.work/`.
 - **Generated outputs stay out of git**: `*.wav`, `ma7/gui/cache/`, `__pycache__/` are git-ignored. When smoke-testing, delete generated WAVs afterwards.
 - **GUI paths are structural, not absolute**: `serve.py` derives `WORK = dirname(HERE)` where `HERE = ma7/gui`, so `SAMPLES = ma7/samples`, `PROTO = ma7/prototype`, `CACHE = ma7/gui/cache`, `STATIC = ma7/gui/static`. Keep that layout if moving things.
 - When moving/renaming files, update `README.md`, this file and `ma7/FINDINGS.md` together.
@@ -36,12 +36,12 @@ ma7/
     livectl.c/.exe             CC7/pan/bend/note-off verification renderer
     cbprobe.c/.exe             engine callback timing probe (SMF vs MMF)
     render.c/.exe              minimal renderer (engine variant f0c, optional dir override)
-    gen_table.c/.exe           regenerates table.bin (128×128×11 voice parameters)
+    gen_table.c/.exe           regenerates table.bin (melodic) and drum.bin (GM ch9 drum map, chan arg)
     gen_cc.c/.exe              regenerates cctab.bin (CC7/CC10/bend encodings)
     hw_stereo.h                shared helper: re-dispatch Hw port-4 strip/master routing after engine Open
                                (engine sets direct-route/3D bus channel setup -> mono fold; clears it to L/R pan)
     miditest.py                WinMM MIDI loopback sender (device 2 → live synth input 0)
-    setup.bin, startblob.bin, table.bin, cctab.bin   runtime data blobs
+    setup.bin, startblob.bin, table.bin, drum.bin, cctab.bin   runtime data blobs
   gui/
     serve.py                   stdlib HTTP bridge: SMF/MMF metadata parse, render, live, WAV cache
     static/index.html          single-page web GUI
@@ -65,7 +65,7 @@ ma7/
 | `ma7/prototype/ma7player.exe ma7/samples/minimal.mid out.wav 5 0 127` | JSON: `ok:true, fmt:4, frames:67200, seconds:1.4, peak:10417, rms:2007.4, end_callback:1, ended:true` |
 | `ma7/prototype/ma7player.exe ma7/samples/sample2.mmf out.wav 2 0 127` | `fmt:1, frames:96000, peak:31361, rms≈7340, end_callback:-1` (MMF renders full maxsecs) |
 | `ma7/prototype/ma7live.exe --list` | `MIDI input devices: 6` + indexed names (`[0] Default Basic App Loopback`, ...) |
-| `ma7/prototype/ma7live.exe --selftest` | `selftest rms=1403.2 peak=6853`, writes `ma7/prototype/live_selftest.wav` |
+| `ma7/prototype/ma7live.exe --selftest` | `selftest rms=1512.0 peak=12415`, writes `ma7/prototype/live_selftest.wav` |
 | `ma7/prototype/live4.exe` | `rms=1526.3 peak=11209`, writes `ma7/prototype/live4.wav` |
 | `ma7/prototype/livectl.exe` | `wrote livectl.wav segs=14 N=19200` |
 | `ma7/prototype/cbprobe.exe ma7/samples/sample2.mmf cb.wav 1 0 127` | `[cb] frame=0 slot=1 code=0 param=0`, then `frame=47520 ... code=0` |
@@ -107,7 +107,7 @@ Root-DLL proof: if `M7_EmuHw.dll` is temporarily missing from the repo root, `ma
 
 - **CC7 volume**: `80 8b <ch>` + `<cctab[cc7]>`.
 - **Pitch bend** (±2 semitones): `80 8b (0x80|ch)`, `80 90 <cctab[256 + bend14*2]> <cctab[256 + bend14*2 + 1]>`.
-- **CC10 pan**: `80 8b (0x80|ch)`, `80 8d <cctab[128 + cc10]>` — register encoding is probed and emitted, but has **no audible L/R effect** in the default Hw routing (engine renders L==R for pan 0 and 127). Known limitation.
+- **CC10 pan**: `80 8b (0x80|ch)`, `80 8d <cctab[128 + cc10]>` — register encoding is probed and emitted; audible stereo L/R panning works once `hw_stereo.h` has switched strips to the dry stereo path (without it the engine's default direct-route/3D bus routing folds output to mono — see FINDINGS §6).
 - **CC64 sustain**: software-only in `ma7live.c` (`pending_off`; release deferred until sustain off).
 - **CC120/123 all-notes-off**: clear sustain and release all used voices.
 - Global channels: `setup.bin` (19,992 writes) + `startblob.bin` (340 writes) are replayed at init before any live notes; values are from the 2005 ATS Hw traffic captures (`.work/re/buslog_*.txt`).
@@ -119,6 +119,7 @@ Root-DLL proof: if `M7_EmuHw.dll` is temporarily missing from the repo root, `ma
 | `setup.bin` | 39,984 B | `ma7live`, `live4`, `livectl` | Hw register writes replayed after engine init (pairs `reg,val`) |
 | `startblob.bin` | 680 B | `ma7live`, `live4`, `livectl` | port-4/port-3 start block (pairs `reg,val`), register map 0x31..0x38 |
 | `table.bin` | 180,224 B | `ma7live`, `live4` | `128×128×11` per-(program,note) voice bytes → `gen_table.exe` (≈7 s, deterministic) |
+| `drum.bin` | 1,408 B | `ma7live` | GM channel 9 drum map `128 notes × 11` voice bytes, program-independent, reg9=0x09, notes 35..81 mapped (silent outside) → `gen_table.exe drum.bin 0 0 0 127 9` |
 | `cctab.bin` | 33,024 B | `ma7live`, `livectl` | `128` CC7 bytes + `128` CC10 bytes + `16384×2` bend bytes → `gen_cc.exe` (≈7 s, deterministic) |
 
 `gen_table.exe` / `gen_cc.exe` default to writing next to themselves; pass an explicit output path for partial/test runs so committed blobs are not clobbered.
@@ -141,8 +142,8 @@ Root-DLL proof: if `M7_EmuHw.dll` is temporarily missing from the repo root, `ma
 ## Known limitations / gotchas
 
 - MMF note-level metadata is not parsed (engine plays MMF fine; GUI shows chunk/title metadata only). MMF callback code 0 is start/stop, not end.
-- CC10 pan register is encoded but inaudible in default Hw routing (engine L==R).
-- Not implemented: CC1 mod wheel, CC91/93 reverb/chorus, aftertouch, portamento; percussion channel 9 uses the same program/note table (no separate drum kit table).
+- CC10 pan works (audible L/R) after the `hw_stereo.h` routing fix (engine sets direct-route/3D bus routing at Open, which folds to mono; see FINDINGS §6).
+- Not implemented: CC1 mod wheel, CC91/93 reverb/chorus, aftertouch, portamento. GM channel 9 drums use `drum.bin` (engine-probed, program-independent; notes 35..81, silent outside the GM drum range).
 - Engine allows only one SMF melody slot at a time.
 - `ma7live` sample rate is fixed at 48 kHz (blobs probed at 48 kHz). Runtime CLI options: `--list`, `--midi-device N`/`-d N`, `--no-midi`, `--no-keyboard`/`-K`, `--buffer-ms N` (default 10, 4..250), `--buffers N` (default 6, 2..32), `--selftest`, `--help`. Audio loop uses `timeBeginPeriod(1)` + `Sleep(1)` and prints `underruns=` / `write_fail=` on exit.
 - `ma7live.c` `--selftest`, `live4.exe`, `livectl.exe` write their WAVs next to the exe (`ma7/prototype/*.wav`) — git-ignored; remove after testing.

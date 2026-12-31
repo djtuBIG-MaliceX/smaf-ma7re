@@ -104,9 +104,9 @@ ma7live.exe --buffer-ms 20 --buffers 4      larger output queue (80 ms) if under
 ```
 
 - QWERTY keys: `Z S X D C V G B H N J M` = C4..B4; `Q 2 W 3 E R 5 T 6 Y 7 U` = C5..B5; `ESC` quits (always). `--no-keyboard` disables the 24 note keys only.
-- MIDI messages handled: Note On/Off (velocity), Program Change, CC7 volume, CC10 pan (encoded; no audible stereo effect in default routing), Pitch Bend (±2 semitones), CC64 sustain, CC120/123 all-notes-off.
+- MIDI messages handled: Note On/Off (velocity), Program Change, CC7 volume, CC10 pan (stereo L/R pan, after `hw_stereo.h` routing fix), Pitch Bend (±2 semitones), CC64 sustain, CC120/123 all-notes-off. GM channel 9 (MIDI ch10) uses the engine-probed drum map `drum.bin` (program-independent, notes 35..81; out-of-range notes ignored).
 - Output queue = `buffer-ms × buffers` (+ one generation block). The audio loop wakes at 1 ms (`timeBeginPeriod(1)`, `THREAD_PRIORITY_HIGHEST`); on exit it prints `audio: N buffers x M ms (...), underruns=K, write_fail=W`. `K > 0` means raise `--buffer-ms` or `--buffers`.
-- Reads `setup.bin`, `startblob.bin`, `table.bin`, `cctab.bin` from its own folder (`ma7\prototype\`), resolved from the exe path.
+- Reads `setup.bin`, `startblob.bin`, `table.bin`, `drum.bin`, `cctab.bin` from its own folder (`ma7\prototype\`), resolved from the exe path.
 
 Loopback test: run `ma7live.exe --no-keyboard` in one terminal and `python ma7\prototype\miditest.py` in another. `miditest.py` sends a fixed sequence to WinMM output device 2 (`Default Basic App Loopback` on this machine; edit the index in the script if yours differs): note on, CC7 0/127, bend max/center, program 40, sustain on, note off, sustain off, CC123. `ma7live.exe` logs `[on ] [off] [cc ] [bend] ...` as events arrive.
 
@@ -154,9 +154,9 @@ Minimal renderer (prints engine return codes, `[ev]` lines, `rendered frames=...
 
 ### `ma7\prototype\gen_table.exe`
 ```
-gen_table.exe [outfn=<exe dir>\table.bin] [pmin=0] [pmax=127] [nmin=0] [nmax=127]
+gen_table.exe [outfn=<exe dir>\table.bin] [pmin=0] [pmax=127] [nmin=0] [nmax=127] [chan=0]
 ```
-Probes the engine for every (program, note) pair and stores 11 voice-parameter bytes per entry → 128×128×11 = 180,224 B `table.bin`. Full run ≈ 7 s (deterministic; rebuilt table matches committed hash). For partial runs give a different `outfn` so the live table is not overwritten, e.g. `gen_table.exe t.bin 0 3 60 72`.
+Probes the engine for every (program, note) pair on channel `chan` and stores 11 voice-parameter bytes per entry. `chan=0` writes the full 128×128×11 = 180,224 B `table.bin` (full run ≈ 7 s, deterministic). For partial runs give a different `outfn` so the live table is not overwritten, e.g. `gen_table.exe t.bin 0 3 60 72`. `chan=9` probes the GM channel-9 drum kit (program-independent) and writes a compact 128×11 = 1,408 B `drum.bin` (`gen_table.exe drum.bin 0 0 0 127 9`; only notes 35..81 map to drum tone indices K=0x22xx..0x26xx, reg9=0x09).
 
 ### `ma7\prototype\gen_cc.exe`
 ```
@@ -174,6 +174,7 @@ Run while `ma7live.exe` is running. Opens WinMM MIDI out device 2 and sends a fi
 | `setup.bin` | 39,984 B | `ma7live`, `live4`, `livectl` | 19,992 Hw register writes replayed after engine init (from captured engine Load/Open/Standby traffic) |
 | `startblob.bin` | 680 B | `ma7live`, `live4`, `livectl` | 340 writes — port-4/port-3 start block (voice setup register map 0x31..0x38) |
 | `table.bin` | 180,224 B | `ma7live`, `live4` | 128 programs × 128 notes × 11 bytes voice parameters → `gen_table.exe` |
+| `drum.bin` | 1,408 B | `ma7live` | 128 notes × 11 bytes GM channel-9 drum voice parameters (notes 35..81) → `gen_table.exe drum.bin 0 0 0 127 9` |
 | `cctab.bin` | 33,024 B | `ma7live`, `livectl` | CC7→vol (128), CC10→pan (128), bend14→(b0,b1) (16,384×2) → `gen_cc.exe` |
 
 ## 7. Rebuilding
@@ -202,7 +203,7 @@ Link flags: `ma7live.c` needs `-lwinmm -lm`; all other `.c` files need `-lm`. Re
 ## 9. Known limitations
 
 - MMF note-level metadata is not parsed (engine plays MMF fine; GUI shows chunk/title metadata only).
-- CC10 pan register is emitted but has no audible L/R effect in the default Hw routing (engine renders L==R for pan 0 and 127).
-- Not implemented: CC1 mod wheel, CC91/93 reverb/chorus, aftertouch, portamento; percussion channel 9 uses the same program/note table.
+- CC10 pan is audible in stereo after the `hw_stereo.h` routing fix (the engine's default direct-route/3D bus channel setup folds output to mono; see FINDINGS §6).
+- Not implemented: CC1 mod wheel, CC91/93 reverb/chorus, aftertouch, portamento. GM channel 9 drums use `drum.bin` (engine-probed, program-independent; notes 35..81, silent outside the GM drum range).
 - Engine allows only one SMF melody slot at a time.
 - `ma7live` engine sample rate is fixed at 48 kHz (blobs probed at 48 kHz); MIDI/audio device and buffering are runtime CLI options (`--midi-device`, `--no-midi`, `--no-keyboard`, `--buffer-ms`, `--buffers`).

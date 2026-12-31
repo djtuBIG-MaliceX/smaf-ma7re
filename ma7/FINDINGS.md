@@ -142,7 +142,7 @@ All note/voice parameters for (program, note) are deterministic; we probe them o
 
 1. **`setup.bin`** (39 984 bytes = 19 992 writes): fixed Hw initialization traffic captured from engine `Load`+`Open` of a template SMF (lines 1..20253 of `re/buslog_c4_100.txt`): DevCtrl init, tone/channel/master/FX setup, stream-0 reset. Replay via `Hw_WriteReg` through the engine singleton Hw table `singleton+0x2f0`.
 2. **`startblob.bin`** (680 bytes = 340 writes): the fixed register-map set `addr 0x31..0x38` written by `Mapi_Melody_Start`/controls; required for voice output (subset tests: all of 0x31..0x38 needed together). Replay + stream start `reg1/2: 0x0b=0x01`.
-3. **`table.bin`** (180 224 bytes = 128 programs × 128 notes × 11 bytes): per-(program,note) voice block `[reg0, r1..r10]`, probed automatically from the engine via `prototype/gen_table.c` (1-note SMF with program change → `Load → Open → Standby`, parse port-4 capture; 16 384 probes in **6.7 s**, 0 failures).
+3. **`table.bin`** (180 224 bytes = 128 programs × 128 notes × 11 bytes): per-(program,note) voice block `[reg0, r1..r10]`, probed automatically from the engine via `prototype/gen_table.c` (1-note SMF with program change → `Load → Open → Standby`, parse port-4 capture; 16 384 probes in **6.7 s**, 0 failures). **`drum.bin`** (1 408 bytes = 128 notes × 11 bytes): GM channel-9 drum kit, same probe with a channel-9 SMF (`gen_table.exe drum.bin 0 0 0 127 9`; program-independent, notes 35..81 mapped, `reg9=0x09`, drum tone indices `K=0x22xx..0x26xx`, silent outside 35..81; probed over all 128 programs, byte-identical).
 4. **Runtime**: on Note On: allocate voice 0..31, emit 18-byte stream (above, reg6=velocity, regs from table); on Note Off: 6-byte stream `80 80 <reg0> 80 8a 80`; on Program Change: update channel program (used at next note-on). Stream is pushed with the engine's own stream writer `M7_EmuSmw7 + 0x24610` (`port4_write(buf,len)` — wraps reg0 pulses and `Hw_WriteReg(4,byte)`); the engine's `Mapi_EmuGenerate` blocks drive Hw parsing.
 
 ### 3.3 Verification evidence
@@ -157,14 +157,14 @@ All note/voice parameters for (program, note) are deterministic; we probe them o
   - CC7 volume: stream `80 8b <ch> <volbyte>` — rms 2056→168 at CC7=0, restored to 894 at CC7=127;
   - Pitch bend: stream `80 8b (0x80|ch)` + `80 90 <b0> <b1>` — bend min/center/max → 232.5/262.5/295.0 Hz (GM ±2 semitones), works on both core A and core B voices;
   - Sustain (CC64): software sustain in `ma7live.c` (deferred note-off); CC120/123 all-notes-off.
-  - CC10 pan: register write `80 8b (0x80|ch)` + `80 8d <panbyte>` is encoded (probed `cctab[128..]`) but has **no audible L/R effect**: engine's own renders with CC10=0 vs 127 are identical (L==R, corr 1.0) for both cores, so panning is not active in the default Hw routing. Left as a documented limitation.
+  - CC10 pan: register write `80 8b (0x80|ch)` + `80 8d <panbyte>` is encoded (probed `cctab[128..]`). In the engine's default direct-route/3D bus routing the pan ramp is computed but bypassed (L==R, see §6); after `hw_stereo.h` switches strips to the dry stereo path pan is audible (livectl pan segments differ in L/R; pan127.mid hard-right).
 * Program/pitch table sanity: P formula verified against engine for all 16 384 entries except clamp at notes ≥118; K/F exact from engine captures.
 
 ### 3.4 Limitations / next work for live MIDI
-* Currently table covers melodic channel 0 mapping (reg9=0x40). Percussion channel 9 needs its own probe table (reg9=0x09, K zone depends on drum key; probe `gen_table` with channel 9 SMF) — trivial extension (~7 s).
+* GM channel 9 drums: engine emits `reg9=0x09` (bit6=0, strip 9) with drum tone indices (`K=0x2000+`) and ignores notes outside 35..81 (silent). `ma7live` loads `drum.bin` (`drum[note][0..10]`, program-independent) for channel 9 via `voice_params()`; notes with `r[9]==0` are skipped. Without `drum.bin` it falls back to the melodic `table.bin` (old behavior).
 * Velocity: reg6=vel; full velocity curve applied by chip (0..127).
 * Implemented live controls: note on/off, velocity, program change, CC7 volume, pitch bend (±2 semitones), CC64 sustain (software), CC120/123 all-notes-off.
-* Not yet implemented: CC1 mod wheel, CC10 pan has no audible effect in default routing (see above), reverb/chorus (CC91/93/SysEx), portamento/legato, per-note aftertouch, multi-channel strip state beyond vol/bend (probed encoding for channel selector reg 0x0b low 6 bits = channel).
+* Not yet implemented: CC1 mod wheel, reverb/chorus (CC91/93/SysEx), portamento/legato, per-note aftertouch, multi-channel strip state beyond vol/pan/bend (probed encoding for channel selector reg 0x0b low 6 bits = channel).
 * Voice allocation is simple first-free/random-steal (32 voices). Core A supports 64 voice ids; use a 64-voice pool if needed.
 * Latency in the proof tools ≈ one generate block (default 10 ms) + waveOut queue (default 6×480 frames = 60 ms, tunable via `--buffer-ms` / `--buffers`); real product could use 128–256 frame blocks (~5 ms) and WASAPI/ASIO for lower latency.
 * The host must load the ATS 2005 DLLs; the standalone 2007 `M7_EmuSmw7.dll` has a different internal layout (hardcoded addresses/offsets differ) — the live path's `setup.bin`/`table.bin` are specific to the 2005 ATS DLL pair. Re-probing with `gen_table` on another build would regenerate tables (setup blob would need re-capture).
@@ -211,12 +211,12 @@ Run: `python ma7/gui/serve.py 8765` → open `http://127.0.0.1:8765/`.
   * `ma7player.c/.exe` — player CLI (auto format, seek, transpose, volume, end-detect, JSON stats).
   * `ma7live.c/.exe` — live MIDI-in/keyboard → MA7 synth (WinMM MIDI-in + waveOut; `--list`, `--midi-device N`, `--no-midi`, `--no-keyboard`, `--buffer-ms N`, `--buffers N`, `--selftest`).
   * `live4.c/.exe` — live-note injection scripted demo (uses table.bin/setup.bin/startblob.bin).
-  * `gen_table.c/.exe` — tone/voice parameter prober (produces `table.bin`, 16 384 probes in ~7 s).
+  * `gen_table.c/.exe` — tone/voice parameter prober (produces `table.bin`, 16 384 probes in ~7 s; `[out] [pmin] [pmax] [nmin] [nmax] [chan]` — `chan=9` writes compact 128×11 `drum.bin` for the GM ch9 drum kit).
   * `gen_cc.c/.exe` — CC7 volume / CC10 pan / 14-bit pitch-bend register encoder prober → `cctab.bin` (33 024 bytes, 16 640 probes in 6.8 s).
   * `livectl.c/.exe` — verifies live CC7 volume, pan, bend (±2 st) on both cores (pan audible after `hw_stereo.h` fix).
   * `cbprobe.c/.exe` — callback timing probe (SMF vs MMF).
   * `hw_stereo.h` — shared helper: re-dispatches Hw port-4 strip/master routing after engine Open / setup replay to switch channels from the engine's default direct-route/3D bus channel setup (mono fold) to the stereo pan path.
-  * `setup.bin`, `startblob.bin`, `table.bin`, `cctab.bin` — live-synth data blobs (from 2005 ATS DLL Hw traffic + probes).
+  * `setup.bin`, `startblob.bin`, `table.bin`, `drum.bin`, `cctab.bin` — live-synth data blobs (from 2005 ATS DLL Hw traffic + probes).
   * `miditest.py` — sends MIDI note on/off/CC/bend/program/sustain to loopback output device (live MIDI input test helper).
 * `ma7/samples/` (tracked) — small test inputs (minimal/chord/note/t113/t80/cowbell/piano1/positive01/pan* MID; sample1/2 MMF).
 * `ma7/gui/` (tracked) — `serve.py`, `static/index.html`; `cache/` is generated at runtime.

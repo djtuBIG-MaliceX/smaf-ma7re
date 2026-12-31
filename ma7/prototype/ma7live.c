@@ -62,6 +62,8 @@ static int rate = 48000, chunk = 480;
 typedef struct { int used; int ch; int note; int prog; int vel; int pending_off; } Voice;
 static Voice voices[NVOICES];
 static unsigned char table[128][128][11];
+static unsigned char drum[128][11];   /* GM channel 9 (MIDI ch10) drum kit: per-note engine voice bytes (from drum.bin) */
+static int drum_ok = 0;
 static unsigned char cctab[128 + 128 + 16384 * 2];  /* 0..127: cc7->reg0x0c, 128..255: cc10->reg0x0d, 256..: bend14 -> (reg0x10,reg0x11) */
 static int chunk_prog[16];
 static int sustain[16];
@@ -103,11 +105,24 @@ static int live_init(void) {
     int clen = 0; unsigned char *cb = read_file("cctab.bin", &clen);
     if (cb && clen >= (int)sizeof cctab) memcpy(cctab, cb, sizeof cctab);
     if (cb) free(cb);
+    int dlen = 0; unsigned char *db = read_file("drum.bin", &dlen);
+    if (db && dlen >= (int)sizeof drum) { memcpy(drum, db, sizeof drum); drum_ok = 1; }
+    if (db) free(db);
     pRawWrite(1, 0x0b); pRawWrite(2, 0x01);
     int blen = 0; unsigned char *bb = read_file("startblob.bin", &blen);
     if (bb) { replay_blob(bb, blen); free(bb); }
     hw_stereo_fix(); /* switch strips from direct-route/3D bus to stereo pan path */
     return 0;
+}
+/* Engine voice bytes for (channel, program, note). GM channel 9 uses the program-independent drum map
+ * (notes 35..81; engine emits a stream with reg9=0x09 and drum tone indices K=0x22xx..0x26xx, and is
+ * silent for notes outside that range: r[9]==0 -> returns 0, caller skips the note). */
+static const unsigned char *voice_params(int ch, int prog, int note) {
+    if ((ch & 15) == 9 && drum_ok) {
+        const unsigned char *r = drum[note & 127];
+        return r[9] ? r : 0;
+    }
+    return table[prog & 127][note & 127];
 }
 static int alloc_voice(int ch, int note) {
     for (int i = 0; i < NVOICES; i++) if (!voices[i].used) return i;
@@ -117,17 +132,20 @@ static int alloc_voice(int ch, int note) {
 }
 static void live_note_on(int ch, int note, int vel) {
     int prog = chunk_prog[ch & 15];
+    const unsigned char *r = voice_params(ch, prog, note);
+    if (!r) return; /* GM ch9 note outside drum range 35..81 */
     int v = alloc_voice(ch, note);
     if (voices[v].used) { /* steal: send off for old note on its core */
-        const unsigned char *old = table[voices[v].prog & 127][voices[v].note & 127];
-        unsigned char off[8]; int k = 0;
-        off[k++] = 0x80; off[k++] = 0x80; off[k++] = (unsigned char)((old[0] & 0xc0) | v);
-        off[k++] = 0x80; off[k++] = 0x8a; off[k++] = 0x80;
-        pPort4(off, k);
+        const unsigned char *old = voice_params(voices[v].ch, voices[v].prog, voices[v].note);
+        if (old) {
+            unsigned char off[8]; int k = 0;
+            off[k++] = 0x80; off[k++] = 0x80; off[k++] = (unsigned char)((old[0] & 0xc0) | v);
+            off[k++] = 0x80; off[k++] = 0x8a; off[k++] = 0x80;
+            pPort4(off, k);
+        }
     }
     memset(&voices[v], 0, sizeof voices[v]);
     voices[v].used = 1; voices[v].ch = ch & 15; voices[v].note = note & 127; voices[v].prog = prog; voices[v].vel = vel & 127;
-    const unsigned char *r = table[prog & 127][note & 127];
     unsigned char out[32]; int n = 0;
     out[n++] = 0x80; out[n++] = 0x80; out[n++] = (unsigned char)((r[0] & 0xc0) | v);
     out[n++] = 0x80; out[n++] = 0x8a; out[n++] = 0x90;
@@ -137,7 +155,8 @@ static void live_note_on(int ch, int note, int vel) {
     pPort4(out, n);
 }
 static void voice_release(int v) {
-    const unsigned char *r = table[voices[v].prog & 127][voices[v].note & 127];
+    const unsigned char *r = voice_params(voices[v].ch, voices[v].prog, voices[v].note);
+    if (!r) { voices[v].used = 0; voices[v].pending_off = 0; return; }
     unsigned char out[8]; int n = 0;
     out[n++] = 0x80; out[n++] = 0x80; out[n++] = (unsigned char)((r[0] & 0xc0) | v);
     out[n++] = 0x80; out[n++] = 0x8a; out[n++] = 0x80;
@@ -287,25 +306,27 @@ int main(int argc, char **argv) {
     if (selftest) {
         /* scripted: verify note/velocity/program/volume/bend through the live register-stream path */
         double secs = 2.6; int totalf = (int)(secs*rate); short *pcm=(short*)calloc((size_t)totalf,4); int frames=0;
-        struct { double t; int ty, a, b; } ev[] = {
-            {0.00, 0, 60, 100},          /* note on C4 prog 0 */
-            {0.40, 5, 0, 0},             /* CC7 = 0 */
-            {0.80, 5, 0, 127},           /* CC7 = 127 */
-            {1.20, 6, 16383, 0},         /* pitch bend max (+2 semitones) */
-            {1.60, 6, 8192, 0},          /* bend center */
-            {1.60, 1, 60, 0},            /* note off */
-            {2.00, 2, 40, 0},            /* program 40 (violin, core A) */
-            {2.00, 0, 60, 100},          /* note on C4 prog 40 */
-            {2.40, 1, 60, 0},            /* note off */
+        struct { double t; int ty, a, b, ch; } ev[] = {
+            {0.00, 0, 60, 100, 0},          /* note on C4 prog 0 */
+            {0.40, 5, 0, 0, 0},             /* CC7 = 0 */
+            {0.80, 5, 0, 127, 0},           /* CC7 = 127 */
+            {1.20, 6, 16383, 0, 0},         /* pitch bend max (+2 semitones) */
+            {1.60, 6, 8192, 0, 0},          /* bend center */
+            {1.60, 1, 60, 0, 0},            /* note off */
+            {2.00, 2, 40, 0, 0},            /* program 40 (violin, core A) */
+            {2.00, 0, 60, 100, 0},          /* note on C4 prog 40 */
+            {2.40, 1, 60, 0, 0},            /* note off */
+            {2.40, 0, 36, 100, 9},          /* GM ch9 drum: bass drum 1 (drum.bin row, reg9=0x09) */
+            {2.55, 1, 36, 0, 9},            /* drum note off */
         };
         int nev = sizeof(ev)/sizeof(ev[0]), ei=0;
         while (frames < totalf) {
             while (ei<nev && ev[ei].t*rate <= frames+chunk/2) {
-                if (ev[ei].ty==0) live_note_on(0, ev[ei].a, ev[ei].b);
-                else if (ev[ei].ty==1) live_note_off(0, ev[ei].a);
-                else if (ev[ei].ty==2) live_set_program(0, ev[ei].a);
-                else if (ev[ei].ty==5) live_set_volume(0, ev[ei].b);
-                else if (ev[ei].ty==6) live_pitch_bend(0, ev[ei].a);
+                if (ev[ei].ty==0) live_note_on(ev[ei].ch, ev[ei].a, ev[ei].b);
+                else if (ev[ei].ty==1) live_note_off(ev[ei].ch, ev[ei].a);
+                else if (ev[ei].ty==2) live_set_program(ev[ei].ch, ev[ei].a);
+                else if (ev[ei].ty==5) live_set_volume(ev[ei].ch, ev[ei].b);
+                else if (ev[ei].ty==6) live_pitch_bend(ev[ei].ch, ev[ei].a);
                 ei++;
             }
             gen_block();

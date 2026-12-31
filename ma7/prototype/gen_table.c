@@ -1,7 +1,10 @@
 /* gen_table.c - probe engine to extract per-(program,note) voice parameter bytes (regs1..10) for live-note injection.
- * For each program p (0..127) and note n (0..127): build 1-note SMF, Load/Open/Standby while hooking HwWrite reg4,
- * capture the port-4 note stream emitted during Standby, parse it (delta0 reg0 voice select; reg10=0x90; X=1 run of 10 bytes),
- * store those 10 bytes. Output table.bin = 128*128*10 bytes. */
+ * For each program p (0..127) and note n (0..127): build 1-note SMF on channel <chan> (default 0), Load/Open/Standby
+ * while hooking HwWrite reg4, capture the port-4 note stream emitted during Standby, parse it (delta0 reg0 voice
+ * select; reg10=0x90; X=1 run of 10 bytes), store those 10 bytes (table[p][n][0]=reg0 voice/core byte, [1..10]=regs1..10).
+ * Usage: gen_table [out] [pmin] [pmax] [nmin] [nmax] [chan]
+ *   chan 0   -> writes full 128*128*11 table (table.bin, 180224 B)
+ *   chan !=0 -> GM channel-9 drum kit probe (program-independent): writes compact 128*11 (drum.bin, 1408 B, notes 35..81 mapped) */
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -124,13 +127,14 @@ int main(int argc, char **argv) {
     g_orig_write = (PFN_HwWrite)slots[0x2f0/4]; slots[0x2f0/4] = (void*)hook_write;
     int pmin = argc > 2 ? atoi(argv[2]) : 0, pmax = argc > 3 ? atoi(argv[3]) : 127;
     int nmin = argc > 4 ? atoi(argv[4]) : 0, nmax = argc > 5 ? atoi(argv[5]) : 127;
+    int chan = argc > 6 ? atoi(argv[6]) : 0;
     unsigned char table[128][128][11]; memset(table, 0, sizeof(table));
     
     int fail = 0, firstfailp = -1, firstfailn = -1, ok = 0;
     unsigned char smf[600], arg[0x40], regs[11];
     for (int p = pmin; p <= pmax; p++) {
         for (int n = nmin; n <= nmax; n++) {
-            int s = build_smf(smf, n, 100, 480, 0, p);
+            int s = build_smf(smf, n, 100, 480, chan, p);
             int hMel = pLoad(smf, s, 4, 1);
             if (hMel < 0) { fail++; continue; }
             memset(arg, 0, sizeof(arg)); pOpenArgInit(arg);
@@ -147,6 +151,10 @@ int main(int argc, char **argv) {
         if ((p & 7) == 7) printf("progress p=%d ok=%d fail=%d\n", p, ok, fail);
     }
     printf("done ok=%d fail=%d firstfail=(%d,%d)\n", ok, fail, firstfailp, firstfailn);
-    FILE *f = fopen(outfn, "wb"); if (f) { fwrite(table, 1, sizeof(table), f); fclose(f); printf("wrote %s\n", outfn); }
+    FILE *f = fopen(outfn, "wb");
+    if (f) {
+        if (chan) { fwrite(table[0], 1, sizeof(table[0]), f); fclose(f); printf("wrote %s (compact 128*11, chan %d)\n", outfn, chan); }
+        else { fwrite(table, 1, sizeof(table), f); fclose(f); printf("wrote %s\n", outfn); }
+    }
     return 0;
 }
