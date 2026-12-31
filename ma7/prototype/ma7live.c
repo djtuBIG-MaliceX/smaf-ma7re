@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include "hw_stereo.h"
 
 static void set_engine_dir(void) {
     char exe[MAX_PATH] = {0}, dir[MAX_PATH] = {0};
@@ -105,6 +106,7 @@ static int live_init(void) {
     pRawWrite(1, 0x0b); pRawWrite(2, 0x01);
     int blen = 0; unsigned char *bb = read_file("startblob.bin", &blen);
     if (bb) { replay_blob(bb, blen); free(bb); }
+    hw_stereo_fix(); /* switch strips from direct-route/3D bus to stereo pan path */
     return 0;
 }
 static int alloc_voice(int ch, int note) {

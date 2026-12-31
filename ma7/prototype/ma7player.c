@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include "hw_stereo.h"
 
 typedef struct {
     int kind, sample_rate; unsigned char mode, pad[3]; int f0c;
@@ -141,6 +142,7 @@ int main(int argc, char **argv) {
     *(int*)(arg + 0x10) = (((hMel & 0xf) << 4) | 0) << 8;
     r = pOpen(hMel, arg);
     if (r < 0) { printf("{\"error\":\"Melody_Open %d\"}\n", r); return 1; }
+    hw_stereo_fix(); /* engine Open sets direct-route/3D bus channel setup (mono fold); switch strips to dry L/R pan path */
     pStandby(hMel, 0, 0); pWaitReady(hMel, -1);
     if (start_tick > 0) { int sr = pSeek(hMel, start_tick); printf("seek(%d) -> %d\n", start_tick, sr); pWaitReady(hMel, -1); }
     { int t = transpose; pControl(hMel, 0x11110030, &t); }

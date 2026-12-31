@@ -38,6 +38,8 @@ ma7/
     render.c/.exe              minimal renderer (engine variant f0c, optional dir override)
     gen_table.c/.exe           regenerates table.bin (128×128×11 voice parameters)
     gen_cc.c/.exe              regenerates cctab.bin (CC7/CC10/bend encodings)
+    hw_stereo.h                shared helper: re-dispatch Hw port-4 strip/master routing after engine Open
+                               (engine sets direct-route/3D bus channel setup -> mono fold; clears it to L/R pan)
     miditest.py                WinMM MIDI loopback sender (device 2 → live synth input 0)
     setup.bin, startblob.bin, table.bin, cctab.bin   runtime data blobs
   gui/
@@ -60,16 +62,16 @@ ma7/
 
 | Command | Expected |
 |---|---|
-| `ma7/prototype/ma7player.exe ma7/samples/minimal.mid out.wav 5 0 127` | JSON: `ok:true, fmt:4, frames:67200, seconds:1.4, peak:11149, rms:2360.6, end_callback:1, ended:true` |
-| `ma7/prototype/ma7player.exe ma7/samples/sample2.mmf out.wav 2 0 127` | `fmt:1, frames:96000, peak:32767, rms≈10950, end_callback:-1` (MMF renders full maxsecs) |
+| `ma7/prototype/ma7player.exe ma7/samples/minimal.mid out.wav 5 0 127` | JSON: `ok:true, fmt:4, frames:67200, seconds:1.4, peak:10417, rms:2007.4, end_callback:1, ended:true` |
+| `ma7/prototype/ma7player.exe ma7/samples/sample2.mmf out.wav 2 0 127` | `fmt:1, frames:96000, peak:31361, rms≈7340, end_callback:-1` (MMF renders full maxsecs) |
 | `ma7/prototype/ma7live.exe --list` | `MIDI input devices: 6` + indexed names (`[0] Default Basic App Loopback`, ...) |
-| `ma7/prototype/ma7live.exe --selftest` | `selftest rms=1528.3 peak=7333`, writes `ma7/prototype/live_selftest.wav` |
-| `ma7/prototype/live4.exe` | `rms=1699.7 peak=13067`, writes `ma7/prototype/live4.wav` |
+| `ma7/prototype/ma7live.exe --selftest` | `selftest rms=1403.2 peak=6853`, writes `ma7/prototype/live_selftest.wav` |
+| `ma7/prototype/live4.exe` | `rms=1526.3 peak=11209`, writes `ma7/prototype/live4.wav` |
 | `ma7/prototype/livectl.exe` | `wrote livectl.wav segs=14 N=19200` |
 | `ma7/prototype/cbprobe.exe ma7/samples/sample2.mmf cb.wav 1 0 127` | `[cb] frame=0 slot=1 code=0 param=0`, then `frame=47520 ... code=0` |
 | `python ma7/gui/serve.py 8765` + `GET /api/files` | list of the 16 sample fixtures |
-| `GET /api/render?file=minimal.mid&secs=2&transpose=0&volume=127&seek=0&rate=48000` | `ok:true, peak:11149` |
-| `GET /api/live` | `wav: /wav/live4.wav...`, `info: rms=1699.7 peak=13067` |
+| `GET /api/render?file=minimal.mid&secs=2&transpose=0&volume=127&seek=0&rate=48000` | `ok:true, peak:10417` |
+| `GET /api/live` | `wav: /wav/live4.wav...`, `info: rms=1526.3 peak=11209` |
 
 Root-DLL proof: if `M7_EmuHw.dll` is temporarily missing from the repo root, `ma7player.exe` returns `{"error":"EmuInitialize -3"}` (it loads from root, not from any install directory).
 

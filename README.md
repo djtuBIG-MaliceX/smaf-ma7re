@@ -74,7 +74,7 @@ ma7\prototype\ma7player.exe ma7\samples\cowbell.mid out3.wav 5 0 127 0 48000 208
 ```
 
 Prints one JSON line, e.g.:
-`{"ok":true,"fmt":4,"rate":48000,"frames":67200,"seconds":1.400,"peak":11149,"rms":2360.6,"end_callback":1,"callbacks":1,"ended":true}`
+`{"ok":true,"fmt":4,"rate":48000,"frames":67200,"seconds":1.400,"peak":10417,"rms":2007.4,"end_callback":1,"callbacks":1,"ended":true}`
 
 - `fmt`: 4 = SMF, 1 = SMAF MMF
 - `end_callback`: 1 = SMF sequence-end reached; -1 = stopped by `maxsecs` first (always for MMF)

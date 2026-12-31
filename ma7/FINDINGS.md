@@ -213,8 +213,9 @@ Run: `python ma7/gui/serve.py 8765` → open `http://127.0.0.1:8765/`.
   * `live4.c/.exe` — live-note injection scripted demo (uses table.bin/setup.bin/startblob.bin).
   * `gen_table.c/.exe` — tone/voice parameter prober (produces `table.bin`, 16 384 probes in ~7 s).
   * `gen_cc.c/.exe` — CC7 volume / CC10 pan / 14-bit pitch-bend register encoder prober → `cctab.bin` (33 024 bytes, 16 640 probes in 6.8 s).
-  * `livectl.c/.exe` — verifies live CC7 volume, pan (no effect), bend (±2 st) on both cores.
+  * `livectl.c/.exe` — verifies live CC7 volume, pan, bend (±2 st) on both cores (pan audible after `hw_stereo.h` fix).
   * `cbprobe.c/.exe` — callback timing probe (SMF vs MMF).
+  * `hw_stereo.h` — shared helper: re-dispatches Hw port-4 strip/master routing after engine Open / setup replay to switch channels from the engine's default direct-route/3D bus channel setup (mono fold) to the stereo pan path.
   * `setup.bin`, `startblob.bin`, `table.bin`, `cctab.bin` — live-synth data blobs (from 2005 ATS DLL Hw traffic + probes).
   * `miditest.py` — sends MIDI note on/off/CC/bend/program/sustain to loopback output device (live MIDI input test helper).
 * `ma7/samples/` (tracked) — small test inputs (minimal/chord/note/t113/t80/cowbell/piano1/positive01/pan* MID; sample1/2 MMF).
@@ -231,3 +232,28 @@ Runs on 64-bit Windows (32-bit PE); the tools resolve the engine directory by wa
 ### Key engine addresses (M7_EmuSmw7.dll variant 0, ATS 2005, base 0x10000000)
 Singleton `0x10799e40`; Hw slot table `+0x2d8..+0x2f4` (Init, Terminate, Generate, GenerateEx, GetInfo, SetInfo, WriteReg, ReadReg). `Mapi` implementation slots at `singleton+0x100..` (Load=+0x124, OpenArgInit=+0x12c, Open=+0x130, Seek=+0x13c, Start=+0x140). Port-4 stream writer `0x10024610(buf,len)`; flush `0x1001a2c0`. SMF guards `0x1076715c/5d/5e`; melody slots `0x10767254 + i*0x2c`.
 M7_EmuHw (base varies, use `GetModuleHandleA`/slot): port-4 FIFO struct `0x10221580` (ch0: active+0, fifo+0x38, read idx +0x43c, write idx +0x440, state +0x444, C8 +0x448, X +0x44c, d0 +0x450); parser `0x100080f4`; stream start/stop `0x1000800c`; register map `0x1000675c`; indexed reg writer `0x10007348`; core A `[0x10221480]` (64 voices), core B `[0x10238624]` (32 voices, stride 0x8140); voice register handlers core A `0x100026d4`, core B `0x100399b4`; tone table `0x10226fa0`/`0x10212ea0`.
+
+---
+
+## 6. Stereo / pan: why the engine output was mono, and the fix
+
+### 6.1 Output path (verified)
+* `Hw_GenerateEx(arg3=0)` copies the 13 internal mix buses (`0x1022153c..0x1022156c`) as: `desc[0] = bus[0]` (L), `desc[1] = bus[1]` (R). `Mapi_EmuGenerate` then takes the low 16 bits of each (interleaved stereo pair); raw ints `L == R` in the default engine state for `103493.mmf`, `pan127.mid`, `sample2.mmf` (mono), on both 2005 and 2007 DLLs and in mode 0/1 (DirectSound thread too).
+* Both synth cores implement the dry stereo mixer: `sample × gainL → bus[0]`, `sample × gainR → bus[1]` (core A `0x1002f742`, core B `0x10039303`), gains from the pan ramp `0x10007b9c` (out tables core A `0x10222ca0`/`0x10222c20`, core B `0x10238420`/`0x102383a0`).
+* Pan math `0x10007b9c`: `ecx = clamp((chanPan&0x1f) + (stripPan&0x1f) - 0x20 + (voice v0c) - 0x10, -16, 15)` (stripPan skipped if voice+0x0d != 0, v0c skipped if voice+0x0e != 0); targets from table `0x100457a0` (32 dwords: `T[p+16]` L, `T[15-p]` R; center `0x3030000`/`0x3030000`, full right L=0x60000000/0, full left 0/0x60000000); per-sample gain from attenuation table `0x10045820` indexed by `ramped>>20` (`0x7fff` full).
+* Routing byte per voice (core A `0x1002f63b..0x1002f6b9`, core B `0x1003851b..0x1003859c`):
+  * `TableA[strip].byte1 == 1` → `route = 0x80 | (TableA[strip].byte2 & 3)` → voice summed into **bus[5 + bus]** (`0x1002fa37`/`0x10039681`..), bypassing the pan gains; DSP stage `0x10001d04`→`0x10018584` then mixes buses 2/5.. into buses 0/1 — equal L/R at center → **mono fold**.
+  * `TableA[strip].byte1 == 0` → `route = (TableB[mc].byte0 << 6) | TableB[mc].byte1`; `0x00..0x03` → **dry stereo** through the pan gains (`bus[0]`/`bus[1]`).
+
+### 6.2 Engine channel setup during `Mapi_Melody_Open`
+`Mapi_Melody_Open` sets, for every melody channel strip: `TableA[strip].byte1 = 1` (direct route) and `TableB[mc].byte0 = 0x02, dw04 = 0x80000019` (route `0x80` → bus 5). Observed for both `.mid` (`pan127.mid`) and `.mmf` (`103493.mmf`), is independent of `Mapi_DeviceControlEx` 0x10010/0x10018/0x1001A and of the Melody_Control sequence; the engine's own live strip writes (CC7 `X=0x0c`, CC10 `X=0x0d`) only touch `TableA` volume/pan and never clear byte1. So an open melody plays through the positioned bus and the stereo pan mixer is never used.
+
+### 6.3 Override (`ma7/prototype/hw_stereo.h`)
+Re-dispatch Hw port-4 register commands through the X dispatcher (signature-matched: RVA `0x7348` in 2005 `M7_EmuHw.dll`, `0x7340` in 2007) right after `Mapi_Melody_Open` (player) / after `setup.bin`+`startblob.bin` replay (live):
+* per strip `s` 0..15: `X=0x0b: s` (select strip), `X=0x14: s` → handler `0x1000139c`: `byte0 = s` (master channel), `byte1 = 0` (direct-route off), `byte2 = 0`.
+* per master channel `mc` 0..15: `X=0x72: mc` (select, bit6=0 → no reset, keeps engine dw04/dw08), `X=0x79: 0x00` → handler `0x10001574`: `byte0 = byte1 = 0` → route `0x00` (dry stereo).
+
+Verified results (same build, both DLL versions; `MA7_STEREO` hack prove by env in `.work`):
+* `pan127.mid` (CC10=127): sum|L| 16.1M vs sum|R| 93.7M (hard right pan; previously L==R).
+* `103493.mmf` 5 s: stereo, sum|L-R| 428M (previously L==R exactly); `sample2.mmf`: stereo; `livectl.exe`: pan now audible (sum|L-R| 90.7M vs 0 before).
+* Center-panned material stays `L==R` (`minimal.mid`, `ma7live --selftest`); dry-path gain is slightly lower than the positioned-bus path (`minimal.mid` peak 11149→10417, `sample2.mmf` rms 10950→7340).

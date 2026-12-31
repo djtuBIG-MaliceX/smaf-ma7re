@@ -65,6 +65,7 @@ static unsigned char *read_file(const char *name, int *plen) {
     unsigned char *b = (unsigned char*)malloc(n); if (fread(b, 1, n, f) != (size_t)n) { fclose(f); free(b); return 0; }
     fclose(f); if (plen) *plen = (int)n; return b;
 }
+#include "hw_stereo.h"
 static void replay_blob(const unsigned char *b, int len) {
     for (int i = 0; i + 1 < len; i += 2) pRawWrite(b[i], b[i+1]);
 }
@@ -95,6 +96,7 @@ static int live_init(const char *hw_blob, const char *start_blob) {
     pRawWrite(1, 0x0b); pRawWrite(2, 0x01);
     int blen = 0; unsigned char *bb = read_file(start_blob, &blen);
     if (bb) { replay_blob(bb, blen); free(bb); }
+    hw_stereo_fix(); /* switch strips from direct-route/3D bus to stereo pan path */
     return 0;
 }
 static int alloc_voice(int ch, int note) {
