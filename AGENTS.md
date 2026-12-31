@@ -62,6 +62,7 @@ ma7/
 |---|---|
 | `ma7/prototype/ma7player.exe ma7/samples/minimal.mid out.wav 5 0 127` | JSON: `ok:true, fmt:4, frames:67200, seconds:1.4, peak:11149, rms:2360.6, end_callback:1, ended:true` |
 | `ma7/prototype/ma7player.exe ma7/samples/sample2.mmf out.wav 2 0 127` | `fmt:1, frames:96000, peak:32767, rms≈10950, end_callback:-1` (MMF renders full maxsecs) |
+| `ma7/prototype/ma7live.exe --list` | `MIDI input devices: 6` + indexed names (`[0] Default Basic App Loopback`, ...) |
 | `ma7/prototype/ma7live.exe --selftest` | `selftest rms=1528.3 peak=7333`, writes `ma7/prototype/live_selftest.wav` |
 | `ma7/prototype/live4.exe` | `rms=1699.7 peak=13067`, writes `ma7/prototype/live4.wav` |
 | `ma7/prototype/livectl.exe` | `wrote livectl.wav segs=14 N=19200` |
@@ -141,7 +142,7 @@ Root-DLL proof: if `M7_EmuHw.dll` is temporarily missing from the repo root, `ma
 - CC10 pan register is encoded but inaudible in default Hw routing (engine L==R).
 - Not implemented: CC1 mod wheel, CC91/93 reverb/chorus, aftertouch, portamento; percussion channel 9 uses the same program/note table (no separate drum kit table).
 - Engine allows only one SMF melody slot at a time.
-- `ma7live.c` opens MIDI input device 0 unconditionally and uses compile-time 48 kHz / 10 ms buffers; device selection requires editing `midiInOpen(&hmi, 0, ...)` and rebuilding.
+- `ma7live` sample rate is fixed at 48 kHz (blobs probed at 48 kHz). Runtime CLI options: `--list`, `--midi-device N`/`-d N`, `--no-midi`, `--no-keyboard`/`-K`, `--buffer-ms N` (default 10, 4..250), `--buffers N` (default 6, 2..32), `--selftest`, `--help`. Audio loop uses `timeBeginPeriod(1)` + `Sleep(1)` and prints `underruns=` / `write_fail=` on exit.
 - `ma7live.c` `--selftest`, `live4.exe`, `livectl.exe` write their WAVs next to the exe (`ma7/prototype/*.wav`) — git-ignored; remove after testing.
 - All harnesses are 32-bit x86 PE; Frida/RE tools noted in `ma7/FINDINGS.md` are not required at runtime.
 

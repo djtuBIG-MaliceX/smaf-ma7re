@@ -152,7 +152,7 @@ All note/voice parameters for (program, note) are deterministic; we probe them o
   * C4+E4+G4 chord → FFT peaks **261.9 + 331.0 + 392.9** (3 simultaneous voices), rms 3020 vs ~1870 single;
   * vel 30 note → rms 407 over 0.5 s vs ~1860 at vel 100 (velocity control).
 * `prototype/live2/live3` bisect logs: every ingredient verified (setup replay, start blob 0x31–0x38, stream start `0x0b=0x01`, reg0/core selection, note stream layout).
-* `prototype/ma7live.exe` (interactive): opens WinMM MIDI-in device (`midiInOpen`, device 0), PC-keyboard fallback, `waveOut` real-time loop (4×480-frame buffers). **MIDI loopback test** (send to "Default Basic App Loopback" output device): log shows `[on ] ch1 note 60 vel 100`, `[cc ] ch1 vol 0/127`, `[bend] ch1 16256/8192`, `[prog] ch1 -> 40`, `[cc ] ch1 sustain 1`, `[off]`, `[cc ] ch1 sustain 0`, `[cc ] ch1 all-notes-off(123)`.
+* `prototype/ma7live.exe` (interactive): opens WinMM MIDI-in device (`midiInOpen`, `--midi-device N`, default 0; `--no-midi`; `--no-keyboard` disables QWERTY note keys), `waveOut` real-time loop (default 6×480-frame buffers; `--buffer-ms N` / `--buffers N`; 1 ms timer via `timeBeginPeriod(1)`, prints underrun count on exit). **MIDI loopback test** (send to "Default Basic App Loopback" output device): log shows `[on ] ch1 note 60 vel 100`, `[cc ] ch1 vol 0/127`, `[bend] ch1 16256/8192`, `[prog] ch1 -> 40`, `[cc ] ch1 sustain 1`, `[off]`, `[cc ] ch1 sustain 0`, `[cc ] ch1 all-notes-off(123)`.
 * **Live CC/volume/bend/sustain** (`gen_cc.exe` probes 128+128+16384 cases in 6.8 s → `cctab.bin`, 33 024 bytes): channel-strip encoder verified via `livectl.exe` and `ma7live --selftest`:
   - CC7 volume: stream `80 8b <ch> <volbyte>` — rms 2056→168 at CC7=0, restored to 894 at CC7=127;
   - Pitch bend: stream `80 8b (0x80|ch)` + `80 90 <b0> <b1>` — bend min/center/max → 232.5/262.5/295.0 Hz (GM ±2 semitones), works on both core A and core B voices;
@@ -166,7 +166,7 @@ All note/voice parameters for (program, note) are deterministic; we probe them o
 * Implemented live controls: note on/off, velocity, program change, CC7 volume, pitch bend (±2 semitones), CC64 sustain (software), CC120/123 all-notes-off.
 * Not yet implemented: CC1 mod wheel, CC10 pan has no audible effect in default routing (see above), reverb/chorus (CC91/93/SysEx), portamento/legato, per-note aftertouch, multi-channel strip state beyond vol/bend (probed encoding for channel selector reg 0x0b low 6 bits = channel).
 * Voice allocation is simple first-free/random-steal (32 voices). Core A supports 64 voice ids; use a 64-voice pool if needed.
-* Latency in the proof tools ≈ one generate block (10 ms) + waveOut buffer (4×480 frames = 40 ms); real product could use 128–256 frame blocks (~5 ms) and WASAPI/ASIO for lower latency.
+* Latency in the proof tools ≈ one generate block (default 10 ms) + waveOut queue (default 6×480 frames = 60 ms, tunable via `--buffer-ms` / `--buffers`); real product could use 128–256 frame blocks (~5 ms) and WASAPI/ASIO for lower latency.
 * The host must load the ATS 2005 DLLs; the standalone 2007 `M7_EmuSmw7.dll` has a different internal layout (hardcoded addresses/offsets differ) — the live path's `setup.bin`/`table.bin` are specific to the 2005 ATS DLL pair. Re-probing with `gen_table` on another build would regenerate tables (setup blob would need re-capture).
 
 ---
@@ -209,7 +209,7 @@ Run: `python ma7/gui/serve.py 8765` → open `http://127.0.0.1:8765/`.
 * `ma7/prototype/` (tracked)
   * `render.c/.exe` — first working MA7 offline renderer (basis of everything).
   * `ma7player.c/.exe` — player CLI (auto format, seek, transpose, volume, end-detect, JSON stats).
-  * `ma7live.c/.exe` — live MIDI-in/keyboard → MA7 synth (WinMM MIDI-in + waveOut), `--selftest`.
+  * `ma7live.c/.exe` — live MIDI-in/keyboard → MA7 synth (WinMM MIDI-in + waveOut; `--list`, `--midi-device N`, `--no-midi`, `--no-keyboard`, `--buffer-ms N`, `--buffers N`, `--selftest`).
   * `live4.c/.exe` — live-note injection scripted demo (uses table.bin/setup.bin/startblob.bin).
   * `gen_table.c/.exe` — tone/voice parameter prober (produces `table.bin`, 16 384 probes in ~7 s).
   * `gen_cc.c/.exe` — CC7 volume / CC10 pan / 14-bit pitch-bend register encoder prober → `cctab.bin` (33 024 bytes, 16 640 probes in 6.8 s).

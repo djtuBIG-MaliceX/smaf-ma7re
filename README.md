@@ -81,19 +81,34 @@ Prints one JSON line, e.g.:
 
 ## 2. Live MIDI / keyboard synth — `ma7\prototype\ma7live.exe`
 
-Real-time synth: WinMM MIDI input → MA7 core → `waveOut` (4 × 10 ms buffers, 48 kHz stereo 16-bit).
+Real-time synth: WinMM MIDI input → MA7 core → `waveOut` (48 kHz stereo 16-bit; configurable buffers, default 6 × 10 ms = 60 ms queue).
 
 ```
-ma7live.exe              interactive: opens MIDI input device 0, prints device list, PC keyboard fallback, ESC quits
-ma7live.exe --selftest   offline scripted test; writes ma7\prototype\live_selftest.wav; prints "selftest rms=... peak=..."
+ma7live.exe [options]
+  --list                  list WinMM MIDI input devices (index + name) and exit
+  --midi-device N, -d N   open MIDI input device N (default 0)
+  --no-midi               don't open a MIDI input device
+  --no-keyboard, -K       disable PC/QWERTY keyboard note input (ESC still quits)
+  --buffer-ms N           waveOut buffer size in ms (default 10, range 4..250)
+  --buffers N             queued waveOut buffers (default 6, range 2..32)
+  --selftest              offline scripted test; writes ma7\prototype\live_selftest.wav; prints "selftest rms=... peak=..."
+  --help, -h              show options
 ```
 
-- QWERTY keys: `Z S X D C V G B H N J M` = C4..B4; `Q 2 W 3 E R 5 T 6 Y 7 U` = C5..B5; `ESC` quits.
+Examples:
+
+```
+ma7live.exe --list                          list MIDI inputs (e.g. [0] Default Basic App Loopback, [4] loopMIDI Port)
+ma7live.exe --midi-device 4 --no-keyboard   use MIDI input 4, disable QWERTY note keys
+ma7live.exe --buffer-ms 20 --buffers 4      larger output queue (80 ms) if underruns are reported
+```
+
+- QWERTY keys: `Z S X D C V G B H N J M` = C4..B4; `Q 2 W 3 E R 5 T 6 Y 7 U` = C5..B5; `ESC` quits (always). `--no-keyboard` disables the 24 note keys only.
 - MIDI messages handled: Note On/Off (velocity), Program Change, CC7 volume, CC10 pan (encoded; no audible stereo effect in default routing), Pitch Bend (±2 semitones), CC64 sustain, CC120/123 all-notes-off.
-- Input device is hardwired to WinMM input device 0 (list printed at startup; on this machine `[0] Default Basic App Loopback`). To pick another, change `midiInOpen(&hmi, 0, ...)` in `ma7\prototype\ma7live.c` and rebuild.
+- Output queue = `buffer-ms × buffers` (+ one generation block). The audio loop wakes at 1 ms (`timeBeginPeriod(1)`, `THREAD_PRIORITY_HIGHEST`); on exit it prints `audio: N buffers x M ms (...), underruns=K, write_fail=W`. `K > 0` means raise `--buffer-ms` or `--buffers`.
 - Reads `setup.bin`, `startblob.bin`, `table.bin`, `cctab.bin` from its own folder (`ma7\prototype\`), resolved from the exe path.
 
-Loopback test: run `ma7live.exe` in one terminal and `python ma7\prototype\miditest.py` in another. `miditest.py` sends a fixed sequence to WinMM output device 2 (`Default Basic App Loopback` on this machine; edit the index in the script if yours differs): note on, CC7 0/127, bend max/center, program 40, sustain on, note off, sustain off, CC123. `ma7live.exe` logs `[on ] [off] [cc ] [bend] ...` as events arrive.
+Loopback test: run `ma7live.exe --no-keyboard` in one terminal and `python ma7\prototype\miditest.py` in another. `miditest.py` sends a fixed sequence to WinMM output device 2 (`Default Basic App Loopback` on this machine; edit the index in the script if yours differs): note on, CC7 0/127, bend max/center, program 40, sustain on, note off, sustain off, CC123. `ma7live.exe` logs `[on ] [off] [cc ] [bend] ...` as events arrive.
 
 ## 3. Web GUI — `ma7\gui\serve.py`
 
@@ -190,4 +205,4 @@ Link flags: `ma7live.c` needs `-lwinmm -lm`; all other `.c` files need `-lm`. Re
 - CC10 pan register is emitted but has no audible L/R effect in the default Hw routing (engine renders L==R for pan 0 and 127).
 - Not implemented: CC1 mod wheel, CC91/93 reverb/chorus, aftertouch, portamento; percussion channel 9 uses the same program/note table.
 - Engine allows only one SMF melody slot at a time.
-- `ma7live.c` MIDI input device index 0 is a compile-time constant (edit + rebuild to change).
+- `ma7live` engine sample rate is fixed at 48 kHz (blobs probed at 48 kHz); MIDI/audio device and buffering are runtime CLI options (`--midi-device`, `--no-midi`, `--no-keyboard`, `--buffer-ms`, `--buffers`).

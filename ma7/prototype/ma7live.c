@@ -1,9 +1,10 @@
 /* ma7live.c - live MIDI / keyboard -> MA7 core synth (proven port-4 register-stream note injection).
- * Usage: ma7live.exe [--selftest]
- *   -selftest: scripted note sequence, writes live_selftest.wav, prints statistics, exits.
+ * Usage: ma7live.exe [--midi-device N] [--no-midi] [--no-keyboard] [--buffer-ms N] [--buffers N]
+ *        ma7live.exe --list            list WinMM MIDI input devices and exit
+ *        ma7live.exe --selftest        offline scripted test, writes live_selftest.wav, exits
  *   default  : opens WinMM MIDI input device 0 (if present) and PC keyboard fallback, streams realtime audio via waveOut.
  * Keyboard: Z S X D C V G B H N J M = C4..B4, Q 2 W 3 E R 5 T 6 Y 7 U = C5..B5, ESC quits.
- * MIDI in : Note On/Off, Program Change (uses probed (program,note) voice table); CC123/All Notes Off releases all voices. */
+ * MIDI in : Note On/Off, Program Change (uses probed (program,note) voice table); CC7/CC10/bend/CC64/CC123 supported. */
 #include <windows.h>
 #include <mmsystem.h>
 #include <stdio.h>
@@ -222,9 +223,61 @@ static void write_wav(const char *path, short *pcm, int frames) {
 static int *bL, *bR; static void *desc[8];
 static void gen_block(void) { pGenerate(desc, chunk); }
 
+static void print_usage(const char *prog) {
+    printf("Usage: %s [options]\n"
+           "  --selftest            offline scripted test, writes live_selftest.wav, exits\n"
+           "  --list                list WinMM MIDI input devices and exit\n"
+           "  --midi-device N, -d N MIDI input device index (default 0)\n"
+           "  --no-midi             do not open a MIDI input device\n"
+           "  --no-keyboard, -K     disable PC/QWERTY keyboard note input (ESC still quits)\n"
+           "  --buffer-ms N         waveOut buffer size in ms (default 10, range 4..250)\n"
+           "  --buffers N           queued waveOut buffers (default 6, range 2..32)\n"
+           "  --help, -h            show this help\n"
+           "Output queue = buffer-ms x buffers (+ one generation block).\n", prog);
+}
+
+static int list_midi_devices(void) {
+    UINT ndev = midiInGetNumDevs();
+    printf("MIDI input devices: %u\n", ndev);
+    for (UINT i = 0; i < ndev; i++) {
+        MIDIINCAPSA caps;
+        if (!midiInGetDevCapsA(i, &caps, sizeof caps)) printf("  [%u] %s\n", i, caps.szPname);
+    }
+    return (int)ndev;
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    int selftest = argc > 1 && !strcmp(argv[1], "--selftest");
+    int selftest = 0, list_only = 0, no_midi = 0, no_keyboard = 0, midi_dev = 0, midi_dev_set = 0;
+    int buf_ms = 10, nbuf = 6;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (!strcmp(a, "--selftest")) selftest = 1;
+        else if (!strcmp(a, "--list")) list_only = 1;
+        else if (!strcmp(a, "--no-midi")) no_midi = 1;
+        else if (!strcmp(a, "--no-keyboard") || !strcmp(a, "-K")) no_keyboard = 1;
+        else if (!strcmp(a, "--midi-device") || !strcmp(a, "-d")) {
+            if (i + 1 >= argc) { printf("missing value for %s\n", a); return 2; }
+            midi_dev = atoi(argv[++i]); midi_dev_set = 1;
+        }
+        else if (!strcmp(a, "--buffer-ms")) {
+            if (i + 1 >= argc) { printf("missing value for %s\n", a); return 2; }
+            buf_ms = atoi(argv[++i]);
+        }
+        else if (!strcmp(a, "--buffers")) {
+            if (i + 1 >= argc) { printf("missing value for %s\n", a); return 2; }
+            nbuf = atoi(argv[++i]);
+        }
+        else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { print_usage(argv[0]); return 0; }
+        else { printf("unknown argument: %s\n", a); print_usage(argv[0]); return 2; }
+    }
+    if (list_only) { list_midi_devices(); return 0; }
+    if (buf_ms < 4) buf_ms = 4;
+    if (buf_ms > 250) buf_ms = 250;
+    if (nbuf < 2) nbuf = 2;
+    if (nbuf > 32) nbuf = 32;
+    if (!selftest) chunk = rate * buf_ms / 1000;
+    if (chunk < 64) chunk = 64;
     int r = live_init();
     if (r) { printf("live_init failed: %d\n", r); return 1; }
     chunk_prog[0] = 0;
@@ -263,60 +316,100 @@ int main(int argc, char **argv) {
         return 0;
     }
     /* realtime mode: MIDI input + keyboard + waveOut */
-    int ndev = midiInGetNumDevs();
-    printf("MIDI input devices: %d\n", ndev);
-    for (UINT i = 0; i < (UINT)ndev && i < 8; i++) {
-        MIDIINCAPSA caps; if (!midiInGetDevCapsA(i, &caps, sizeof caps)) printf("  [%u] %s\n", i, caps.szPname);
-    }
     HMIDIIN hmi = 0;
-    if (ndev > 0) {
-        if (midiInOpen(&hmi, 0, (DWORD_PTR)midi_cb, 0, CALLBACK_FUNCTION) == MMSYSERR_NOERROR) {
-            midiInStart(hmi); printf("MIDI input 0 opened.\n");
-        } else { printf("midiInOpen failed; using keyboard only.\n"); hmi = 0; }
-    } else printf("No MIDI input device; using PC keyboard fallback.\n");
+    if (no_midi) {
+        printf("MIDI input disabled (--no-midi).\n");
+        if (no_keyboard) { printf("error: both MIDI input and keyboard input are disabled.\n"); return 2; }
+    } else {
+        int ndev = list_midi_devices();
+        if (ndev <= 0) {
+            printf("No MIDI input device; %s\n", no_keyboard ? "and keyboard disabled -> nothing to play." : "using PC keyboard fallback.");
+            if (midi_dev_set || no_keyboard) return 1;
+        } else if (midi_dev < 0 || midi_dev >= ndev) {
+            printf("error: --midi-device %d out of range (0..%d)\n", midi_dev, ndev - 1);
+            return 1;
+        } else if (midiInOpen(&hmi, (UINT)midi_dev, (DWORD_PTR)midi_cb, 0, CALLBACK_FUNCTION) != MMSYSERR_NOERROR) {
+            printf("midiInOpen(%d) failed; %s\n", midi_dev, (midi_dev_set || no_keyboard) ? "aborting." : "using keyboard only.");
+            hmi = 0;
+            if (midi_dev_set || no_keyboard) return 1;
+        } else {
+            midiInStart(hmi);
+            printf("MIDI input %d opened.\n", midi_dev);
+        }
+    }
+    /* 1 ms timer resolution so Sleep(1) really wakes ~1 ms (default Windows quantum is ~15.6 ms,
+       which is longer than one audio buffer and was the cause of buffer underruns). */
+    timeBeginPeriod(1);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     WAVEFORMATEX wfx; memset(&wfx, 0, sizeof wfx);
     wfx.wFormatTag = WAVE_FORMAT_PCM; wfx.nChannels = 2; wfx.nSamplesPerSec = rate; wfx.wBitsPerSample = 16;
     wfx.nBlockAlign = 4; wfx.nAvgBytesPerSec = rate * 4;
     HWAVEOUT hwo = 0;
     MMRESULT wr = waveOutOpen(&hwo, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL);
     if (wr != MMSYSERR_NOERROR) { printf("waveOutOpen failed (%u) - running silent render loop for 2s.\n", (unsigned)wr); hwo = 0; }
-    #define NBUF 4
-    short wbuf[NBUF][480*2]; WAVEHDR whdr[NBUF]; int wq[NBUF] = {0,0,0,0};
+    int buf_bytes = chunk * 4;
+    short *wbuf = (short*)calloc((size_t)nbuf * chunk * 2, sizeof(short));
+    WAVEHDR *whdr = (WAVEHDR*)calloc((size_t)nbuf, sizeof(WAVEHDR));
+    int *queued = (int*)calloc((size_t)nbuf, sizeof(int));
     if (hwo) {
-        for (int i=0;i<NBUF;i++){ memset(&whdr[i],0,sizeof whdr[i]); whdr[i].lpData=(LPSTR)wbuf[i]; whdr[i].dwBufferLength=480*4; waveOutPrepareHeader(hwo,&whdr[i],sizeof(WAVEHDR)); }
+        for (int i = 0; i < nbuf; i++) {
+            whdr[i].lpData = (LPSTR)(wbuf + (size_t)i * chunk * 2);
+            whdr[i].dwBufferLength = buf_bytes;
+            waveOutPrepareHeader(hwo, &whdr[i], sizeof(WAVEHDR));
+        }
+        printf("Audio: %d x %d ms buffers (%d ms queue), %d Hz stereo.\n", nbuf, buf_ms, nbuf * buf_ms, rate);
     }
-    printf("Playing. Keyboard: Z S X D C V G B H N J M = C4..B4, Q 2 W 3 E R 5 T 6 Y 7 U = C5..B5. ESC to quit.\n");
+    if (!no_keyboard)
+        printf("Playing. Keyboard: Z S X D C V G B H N J M = C4..B4, Q 2 W 3 E R 5 T 6 Y 7 U = C5..B5. ESC to quit.\n");
+    else
+        printf("Playing (keyboard input disabled). ESC to quit.\n");
     const int keyVK[24] = {'Z','S','X','D','C','V','G','B','H','N','J','M','Q','2','W','3','E','R','5','T','6','Y','7','U'};
     const int keyNote[24] = {60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83};
-    int keyDown[24] = {0}; int baseNote = 0;
-    int run = 1; int frameCount = 0;
+    int keyDown[24] = {0};
+    int run = 1, frameCount = 0, underruns = 0, write_fail = 0, started = 0;
     while (run) {
         drain_midi();
-        for (int k=0;k<24;k++) {
-            int down = (GetAsyncKeyState(keyVK[k]) & 0x8000) != 0;
-            if (down && !keyDown[k]) { live_note_on(0, keyNote[k], 100); printf("[key] on %d\n", keyNote[k]); }
-            else if (!down && keyDown[k]) { live_note_off(0, keyNote[k]); printf("[key] off %d\n", keyNote[k]); }
-            keyDown[k] = down;
+        if (!no_keyboard) {
+            for (int k=0;k<24;k++) {
+                int down = (GetAsyncKeyState(keyVK[k]) & 0x8000) != 0;
+                if (down && !keyDown[k]) { live_note_on(0, keyNote[k], 100); printf("[key] on %d\n", keyNote[k]); }
+                else if (!down && keyDown[k]) { live_note_off(0, keyNote[k]); printf("[key] off %d\n", keyNote[k]); }
+                keyDown[k] = down;
+            }
         }
         if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) run = 0;
         if (hwo) {
-            for (int i=0;i<NBUF;i++) {
-                if (!wq[i] || (whdr[i].dwFlags & WHDR_DONE)) {
+            int any_queued = 0;
+            for (int i = 0; i < nbuf; i++) {
+                if (queued[i] && (whdr[i].dwFlags & WHDR_DONE)) queued[i] = 0;
+                if (queued[i]) any_queued = 1;
+            }
+            if (started && !any_queued) underruns++;
+            for (int i = 0; i < nbuf; i++) {
+                if (!queued[i]) {
                     gen_block();
-                    for (int j=0;j<480;j++){ wbuf[i][j*2]=(short)(bL[j]&0xffff); wbuf[i][j*2+1]=(short)(bR[j]&0xffff); }
+                    short *dst = (short*)whdr[i].lpData;
+                    for (int j = 0; j < chunk; j++) { dst[j*2] = (short)(bL[j]&0xffff); dst[j*2+1] = (short)(bR[j]&0xffff); }
                     whdr[i].dwFlags &= ~WHDR_DONE;
-                    waveOutWrite(hwo, &whdr[i], sizeof(WAVEHDR));
-                    wq[i] = 1;
+                    if (waveOutWrite(hwo, &whdr[i], sizeof(WAVEHDR)) == MMSYSERR_NOERROR) { queued[i] = 1; started = 1; }
+                    else write_fail++;
                 }
             }
-            Sleep(2);
+            Sleep(1);
         } else {
             gen_block(); frameCount += chunk;
             if (frameCount >= rate*2) run = 0;
-            Sleep(2);
+            Sleep(1);
         }
     }
-    if (hwo) { waveOutReset(hwo); waveOutUnprepareHeader(hwo, &whdr[0], sizeof(WAVEHDR)); waveOutClose(hwo); }
+    if (hwo) {
+        printf("audio: %d buffers x %d ms (%d ms queue), underruns=%d, write_fail=%d\n", nbuf, buf_ms, nbuf * buf_ms, underruns, write_fail);
+        waveOutReset(hwo);
+        for (int i = 0; i < nbuf; i++) waveOutUnprepareHeader(hwo, &whdr[i], sizeof(WAVEHDR));
+        waveOutClose(hwo);
+    }
     if (hmi) { midiInStop(hmi); midiInClose(hmi); }
+    timeEndPeriod(1);
+    free(wbuf); free(whdr); free(queued); free(bL); free(bR);
     return 0;
 }
