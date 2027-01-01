@@ -11,6 +11,7 @@
 #include <windows.h>
 #include <mmsystem.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #define MA7_MAX_PATH MAX_PATH
 #define MA7_PATH_SEP '\\'
@@ -183,8 +184,30 @@ static int ma7_exe_dir(char *out, size_t outsz) {
     return 1;
 }
 
-/* Walk up from the executable directory looking for M7_EmuSmw7.dll and chdir there. */
+/* chdir to dir (used by ma7_set_engine_dir and the MA7_ENGINE_DIR override). */
+static int ma7_chdir_to(const char *dir) {
+#ifdef _WIN32
+    return SetCurrentDirectoryA(dir) != 0;
+#else
+    return chdir(dir) == 0;
+#endif
+}
+
+/* Select the engine directory. MA7_ENGINE_DIR (if set) overrides the walk-up search so
+ * harnesses can load replacement/recompiled M7_EmuSmw7.dll + M7_EmuHw.dll from another folder.
+ * Otherwise walk up from the executable directory looking for M7_EmuSmw7.dll and chdir there. */
 static void ma7_set_engine_dir(void) {
+    const char *ov = getenv("MA7_ENGINE_DIR");
+    if (ov && ov[0]) {
+        char dir[MAX_PATH];
+        size_t n = strlen(ov);
+        if (n >= sizeof dir) n = sizeof dir - 1;
+        memcpy(dir, ov, n);
+        dir[n] = 0;
+        while (n > 1 && (dir[n - 1] == '\\' || dir[n - 1] == '/')) dir[--n] = 0;
+        if (!ma7_chdir_to(dir)) ma7_chdir_to("/"); /* invalid override: avoid silently loading repo-root DLLs */
+        return;
+    }
     char dir[MAX_PATH];
     if (ma7_exe_dir(dir, sizeof dir)) {
         for (int i = 0; i < 8; i++) {
@@ -195,11 +218,7 @@ static void ma7_set_engine_dir(void) {
             char p[MAX_PATH];
             snprintf(p, sizeof p, "%s%cM7_EmuSmw7.dll", dir, MA7_PATH_SEP);
             if (ma7_file_exists(p)) {
-#ifdef _WIN32
-                SetCurrentDirectoryA(dir);
-#else
-                if (chdir(dir) != 0) { /* ignore */ }
-#endif
+                ma7_chdir_to(dir);
                 return;
             }
         }

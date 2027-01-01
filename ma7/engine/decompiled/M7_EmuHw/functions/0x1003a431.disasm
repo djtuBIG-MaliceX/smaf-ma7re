@@ -1,0 +1,18 @@
+// IDA decompiler failure fallback: capstone x86 disassembly
+// name: ?IsExceptionObjectToBeDestroyed@@YAHPAX@Z
+// address: 0x1003a431
+// end: 0x1003a452
+
+1003a431  e8260f0000               call 0x1003b35c
+1003a436  8b8088000000             mov eax, dword ptr [eax + 0x88]
+1003a43c  eb0b                     jmp 0x1003a449
+1003a43e  8b08                     mov ecx, dword ptr [eax]
+1003a440  3b4c2404                 cmp ecx, dword ptr [esp + 4]
+1003a444  7409                     je 0x1003a44f
+1003a446  8b4004                   mov eax, dword ptr [eax + 4]
+1003a449  85c0                     test eax, eax
+1003a44b  75f1                     jne 0x1003a43e
+1003a44d  40                       inc eax
+1003a44e  c3                       ret 
+1003a44f  33c0                     xor eax, eax
+1003a451  c3                       ret 

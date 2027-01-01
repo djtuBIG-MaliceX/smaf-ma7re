@@ -1,0 +1,44 @@
+// IDA Pro 9.5 Hex-Rays decompilation (idalib)
+// name: sub_100AD3E0
+// address: 0x100ad3e0
+// end: 0x100ad471
+// pseudocode: provider-specific Hex-Rays C (not original source)
+
+int __usercall sub_100AD3E0@<eax>(
+_BYTE *a1@<eax>,
+unsigned __int8 a2@<cl>,
+int a3,
+unsigned __int8 a4,
+unsigned __int8 a5,
+char a6,
+int a7)
+{
+__int16 v8; // ax
+unsigned int v10; // edi
+unsigned int v11; // ebp
+__int16 v13; // [esp+10h] [ebp-4h]
+
+HIBYTE(v8) = *a1; /*0x100ad3e8*/
+LOBYTE(v8) = a1[1]; /*0x100ad3f6*/
+v10 = (a2 | 0x40u) >> 6; /*0x100ad3fc*/
+v13 = v8; /*0x100ad3ff*/
+v11 = a1[a7 - 1] & 0x7F; /*0x100ad40e*/
+if ( (char)a1[a7 - 1] >= 0 ) /*0x100ad410*/
+{
+sub_100AD020(a1: a3, a2: a1[a7 - 1] & 0x7F); /*0x100ad418*/
+v11 += 128; /*0x100ad420*/
+}
+a1[3] &= ~0x10u; /*0x100ad436*/
+sub_1008B7D0( /*0x100ad461*/
+a1: a3,
+a2: a4,
+a3: a5,
+a4: v10,
+a5: v13,
+a6: v11,
+a7: a2 & 0x7F,
+a8: a6 & 0x7F,
+a9: (int)(a1 + 2),
+a10: a7 - 2);
+return 0; /*0x100ad469*/
+}

@@ -1,0 +1,30 @@
+// IDA decompiler failure fallback: capstone x86 disassembly
+// name: ?_FindAndUnlinkFrame@@YAXPAUFrameInfo@@@Z
+// address: 0x10281353
+// end: 0x1028139f
+
+10281353  56                       push esi
+10281354  e8fd380000               call 0x10284c56
+10281359  8b742408                 mov esi, dword ptr [esp + 8]
+1028135d  3bb088000000             cmp esi, dword ptr [eax + 0x88]
+10281363  7510                     jne 0x10281375
+10281365  e8ec380000               call 0x10284c56
+1028136a  8b4e04                   mov ecx, dword ptr [esi + 4]
+1028136d  898888000000             mov dword ptr [eax + 0x88], ecx
+10281373  5e                       pop esi
+10281374  c3                       ret 
+10281375  e8dc380000               call 0x10284c56
+1028137a  8b8088000000             mov eax, dword ptr [eax + 0x88]
+10281380  eb09                     jmp 0x1028138b
+10281382  8b4804                   mov ecx, dword ptr [eax + 4]
+10281385  3bf1                     cmp esi, ecx
+10281387  740e                     je 0x10281397
+10281389  8bc1                     mov eax, ecx
+1028138b  83780400                 cmp dword ptr [eax + 4], 0
+1028138f  75f1                     jne 0x10281382
+10281391  5e                       pop esi
+10281392  e9ca3b0000               jmp 0x10284f61
+10281397  8b4e04                   mov ecx, dword ptr [esi + 4]
+1028139a  894804                   mov dword ptr [eax + 4], ecx
+1028139d  5e                       pop esi
+1028139e  c3                       ret 

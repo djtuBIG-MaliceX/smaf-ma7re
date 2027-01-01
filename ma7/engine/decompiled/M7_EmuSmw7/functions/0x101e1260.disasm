@@ -1,0 +1,29 @@
+// IDA decompiler failure fallback: capstone x86 disassembly
+// name: sub_101E1260
+// address: 0x101e1260
+// end: 0x101e129e
+
+101e1260  8b442404                 mov eax, dword ptr [esp + 4]
+101e1264  85c0                     test eax, eax
+101e1266  7506                     jne 0x101e126e
+101e1268  b8feffffff               mov eax, 0xfffffffe
+101e126d  c3                       ret 
+101e126e  56                       push esi
+101e126f  8b7004                   mov esi, dword ptr [eax + 4]
+101e1272  85f6                     test esi, esi
+101e1274  7507                     jne 0x101e127d
+101e1276  b8feffffff               mov eax, 0xfffffffe
+101e127b  5e                       pop esi
+101e127c  c3                       ret 
+101e127d  803e01                   cmp byte ptr [esi], 1
+101e1280  7407                     je 0x101e1289
+101e1282  b8ffffffff               mov eax, 0xffffffff
+101e1287  5e                       pop esi
+101e1288  c3                       ret 
+101e1289  0fb64602                 movzx eax, byte ptr [esi + 2]
+101e128d  8d0480                   lea eax, [eax + eax*4]
+101e1290  ff148564cd7810           call dword ptr [eax*4 + 0x1078cd64]
+101e1297  c60600                   mov byte ptr [esi], 0
+101e129a  33c0                     xor eax, eax
+101e129c  5e                       pop esi
+101e129d  c3                       ret 

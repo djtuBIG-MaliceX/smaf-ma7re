@@ -261,3 +261,135 @@ Verified results (same build, both DLL versions; `MA7_STEREO` hack prove by env 
 * `pan127.mid` (CC10=127): sum|L| 16.1M vs sum|R| 93.7M (hard right pan; previously L==R).
 * `103493.mmf` 5 s: stereo, sum|L-R| 428M (previously L==R exactly); `sample2.mmf`: stereo; `livectl.exe`: pan now audible (sum|L-R| 90.7M vs 0 before).
 * Center-panned material stays `L==R` (`minimal.mid`, `ma7live --selftest`); dry-path gain is slightly lower than the positioned-bus path (`minimal.mid` peak 11149→10417, `sample2.mmf` rms 10950→7340).
+
+---
+
+## 7. Full engine decompilation & recompiled replacement DLLs
+
+Scope: the 2005 ATS-MA7-SMAF DLL pair in the repo root (`M7_EmuSmw7.dll` SHA-256 `9e032c…45df4`, `M7_EmuHw.dll` `d1aec3…20165`) used by all harnesses and the `setup.bin`/`table.bin` blobs. The 2007 DLL copies under `.work/dll2007/` remain untracked research artifacts and are not part of this recompilation.
+
+### 7.1 Coverage and tooling
+- **M7_EmuHw.dll** (631 IDA procedures): 626 Hex-Rays pseudocode files + 5 disassembly fallbacks (CRT exception helpers, `_strchr`). Exports intact (8).
+- **M7_EmuSmw7.dll** (7,413 IDA procedures): 7,402 Hex-Rays pseudocode files + 11 disassembly fallbacks (6 large `sub_*` functions + CRT helpers). Exports intact (129).
+- Tracked sources: `ma7/engine/decompiled/<dll>/functions/<va>.c` (+ `.disasm`) and `decompile-index.json`.
+- Backend: IDA Pro 9.5 via REA + IDA MCP adapter. REA `decompile_all`/`rea decompile-all` stalls after thunks that leave `ida_auto.auto_is_ok()` false (Hex-Rays triggers a pending analysis pass that the adapter does not `auto_wait`); bulk export uses `ma7/tools/idalib_decompile_all.py` (same IDA idalib, calls `ida_auto.auto_wait()` after each function). REA/IDA MCP remains the backend for per-function evidence and pathway ledgers (`.work/ledgers/M0..M6`).
+- Instruction boundaries from IDA (`ma7/tools/ida_dump_boundaries.py`) feed `ma7/tools/reassemble_section.py`, which emits GAS Intel-syntax assembly using mnemonics only where GNU `as` produces identical bytes (571,427 of 786,722 Smw7 instructions; 52,095 of 74,049 Hw) and exact `.byte` fallbacks + disassembly comments otherwise. Assembled `.text` matches original bytes exactly.
+- `ma7/engine/recompiled/<dll>/` contains a PE manifest (headers, section table, export/import/resource directories), `sections/text.s` (with function labels from IDA names), and data section blobs. `ma7/tools/build_recomp.py` (or CMake target `recomp_engine`) rebuilds both DLLs and checks SHA-256 against the shipped 2005 binaries (both match: `9e032c…45df4`, `d1aec3…20165`).
+
+### 7.2 Harness integration & equivalence
+- `ma7_set_engine_dir()` honors `MA7_ENGINE_DIR`: chdir there directly instead of walking up to the repo root. Runtime blobs remain exe-relative.
+- `ma7/tools/equiv_engines.py` renders each input under original vs candidate engine dir with `ma7player`, compares WAV PCM (exact hash/peak/rms/correlation), and compares `ma7live --selftest` WAV.
+- Verified against both-rebuilt engine dir: 27/27 `ma7player` cases exact (all 8 reference `.mmf` files from `D:\Downloads`: `103493`, `107831`, `208430`, `208458`, `208459`, `78830`, `94449`, `GI_LY_B2`; all `ma7/samples` fixtures; 3 real MIDI files) and `ma7live --selftest` exact (peak 12415, rms 1511.985). Also exact WAV/behavior for `live4.exe`, `livectl.exe`, `render.exe`, `cbprobe.exe`; `ma7player` mode 1 realtime completes normally.
+- Because the recompiled DLLs reassemble byte-identically, all fixed-ABI consumers keep working unchanged: Smw7 singleton RVA `0x799e40` (+ Hw slot table `+0x2d8..+0x2f4`, `Hw_WriteReg` at `+0x2f0`), variant-0 `port4_write` RVA `0x24610`, six variant copies, Hw 27-byte X-dispatcher signature at RVA `0x7348`.
+
+### 7.3 Decompilation pathways (summary; full maps in `.work/ledgers/`)
+- **ma7player pathway (M1)**: export thunks → singleton (`0x10799e40`) → variant-0 dispatch table (`+0xf0..+0x2d4`, built by `sub_10002280`): Mapi_EmuInitialize → Mapi_Initialize (`sub_1000bf30`) → DeviceControlEx (`0x10000/0x10010/0x10018/0x1001A`) → Mapi_SetMode(1) → Mapi_Melody_Load/OpenArgInit/Open/Standby/WaitReady/Seek/Control/Start/Stop → Mapi_EmuGenerate (`sub_10001e30`) → `Hw_GenerateEx` → status callback → SMF/MMF sequencer streams → `port4_write` → Hw register/voice stream model. SMF end callback code 1; MMF callback code 0 only at start/stop (bounded by maxsecs).
+- **ma7live pathway (M2)**: same init; Hw DLL bound via `LoadLibraryExA…8` into slots `+0x2d8..+0x2f4`; `port4_write` (`0x10024610`, variant 0) is `int __cdecl(buf,len)`: refcount guard pulses `Hw_WriteReg(0,0x00)` before first byte and `Hw_WriteReg(0,0x80)` after last, writes bytes via `Hw_WriteReg(4,byte)`; requires Mapi_Initialize (sets `dword_107cf8fc`). Mode-0 `Mapi_EmuGenerate` chunks by `rate/100` and calls `Hw_GenerateEx(desc, chunk, singleton+0x330)` with 32-bit L/R buffers (low 16 bits = S16). Mode 1 uses DirectSound callback thread. `hw_stereo.h` locates dispatcher at Hw RVA `0x7348` (`0x10007348`/body `0x10007356`) and issues strip `X=0x0b/0x14`, master `X=0x72/0x79=0` to switch from direct-route/3D bus to dry stereo.
+- **Hw pathway (M3)**: exports → register dispatch (`Hw_WriteReg` reg 0..15; port 3/4/5 FIFOs; map write `sub_1000675C`), port-4 parser `sub_100080F4`, X dispatcher (`0x10007348`), strip/master/voice handlers (cores A/B `sub_100026D4`/`sub_100399B4`), tone lookup 0x10226FA0/0x10212EA0, synthesis cores and 13 mix buses → Hw_GenerateEx output.
+- **Sound bank/data structures (M4)** and **blob/tone-bank editor (M6)**: see sections 8–9 below (from `M4_soundbank_structures.md` / `M6_blob_editor.md`).
+
+
+---
+
+## 8. Sound-bank data structures & MMF embedded voices (M4)
+
+Full field map/schema: `.work/ledgers/M4_soundbank_structures.md` + `M4_soundbank_schema.json`; helper
+`ma7/tools/soundbank_inspect.py` (extract/patch tone bank, dump MMF chunks, decode blobs).
+
+### 8.1 Hw tone bank
+- Source image: 65,536 B at Hw `.data` VA `0x1020F0E0` (file offset `0x20F0E0`), copied at Hw_Initialize
+  (`0x10032664`) to `0x10226FA0`; K≤0xFFFF lookup `0x10032640(K) = 0x10226FA0 + K`.
+- Runtime tone RAM for K `0x10000..0x13FFF`: 16 KiB at `0x10222EA0` (zeroed at init; `0x10032640(K)` returns
+  `0x10222EA0 + (K-0x10000)`); writable via port-3 block-write parser `0x100052F4` state 9 → `0x100325F4`.
+- Voice regs 1..3 encode K as `((r1&3)<<15) | ((r2&0x7F)<<8) | ((r3&0x7F)<<1)` (bit0 always 0; reg3 = K bits
+  7..1). `table.bin`+`drum.bin` reference **192 distinct K** (145 melodic programs K `0x0800..0x20B2`, 47 drums
+  K `0x224E..0x26DE`); 9 GM programs use core B `{0,1,44,48,49,117,122,125,126}`, 119 use core A. Multi-zone
+  programs (e.g. prog0 zones `0x800/0x81e/0x83c/0x85a/0x878`, prog1 `0x896..0x90e`, prog44 `0x10f0..0x111a`)
+  are stored per (program,note) in `table.bin` (regs1..3); remapping K in `table.bin` is the safest preset edit.
+- **Core A FM records** (`0x10002900`, operator decode `0x10002A34`, envelope `0x10002BB4`): 2-byte header
+  (`class = h0>>3`, `h0&3`, flags, `mode = h1&7`, `algorithm = ((h1>>3)&1)*8+mode`), then 10-byte operator
+  blocks (2 ops if mode<2 else 4) and envelope/pitch block (5 big-endian 15-bit words + bits). Algorithms 0..15
+  select 16 render kernels (`0x1001A6A8..0x1002D240`). Record size is selected by header byte1 bit3: **42 B**
+  (bit3=0: header + 4×10 ops, no inline envelope; parser's K+0x2A read is the next record and is ignored by
+  the synth for these algorithms) or **58 B** (bit3=1: +16-byte live envelope at K+42). Verified by DLL patch
+  + render: zeroing K+42..K+57 silences bit3=1 programs and leaves bit3=0 programs bit-identical. The GM
+  built-in bank contains 46 bit3=1 58-byte records and 84 bit3=0 42-byte core-A records (+31 core-B).
+- **Core B PCM records** (`0x100039B98`, apply `0x10037C18`): 39-byte parse: header/flags at +0..+7,
+  sample pointer `subK = (v8<<9)|(v9<<1)` via `0x10032640(subK)`, big-endian 15-bit length metrics `w10`
+  (+10..+11) and `w12` (+12..+13), format bit `(v1>>4)&1` (0 = 4-bit ADPCM kernel `0x1003711C`; 1 with
+  `v1>>6==0` = 16-bit LE PCM kernel `0x100363B8`; 1 with `v1>>6!=0` = special generator `0x10036244`),
+  envelope fields +16..+38. Bounds: `subK + extent ≤ 0x13FFF`. Built-in bank layout: `0x000..0x7FF`
+  control/wave ramps, `0x0800..0x26FF` tone records, `0x2700..0xFFFF` PCM samples (built-in ADPCM samples at
+  `0x31F2..0xBBCA`).
+- Custom bank workflow: edit the 64 KiB image (FM operators, PCM sample bytes/pointers/lengths) or remap K in
+  `table.bin`; rebuild Hw via `ma7/tools/build_recomp.py --no-verify` (or `soundbank_inspect.py patch-tone` for
+  a DLL copy); runtime-only custom voices can instead upload to high-K tone RAM via port-3 block writes.
+
+### 8.2 MMF embedded FM/PCM voices
+- Top-level MMF chunks: `MMMD` header → `CNTI` (5 B) → `OPDA` (text/metadata) → `MTR<5|6|7>` (bulk sequence) →
+  optional `MSTR`; all 8 `D:\Downloads` MMFs follow this layout (`.work/re/soundbank/mmf_chunks.json`).
+- MTR event decoder `0x10034ED0` → category handler `0x10033C00`: case 5 = tone data → `0x10019610`
+  (raw `0x100247B0`, packed 7-bit `0x10024BD0`, expanded `0x100248E0`/`0x10024A60`), case 9 = wave/PCM data →
+  `0x10019450`, case 12 = FM voice definition, case 6 = wave register, control cmds via `0x10031AD0`.
+- All uploads become **port-3 FIFO** byte streams landing in high-K tone RAM `0x10222EA0` (K 0x10000..0x13FFF):
+  e.g. 42-byte FM records at 0x10000/0x1002a/0x10054, 14-byte PCM records, sample blocks 500–4128 B
+  (captured `.work/re/soundbank/tone_ram_after_load.bin`, `mmf_tone_block.bin`). Notes then reference K≥0x10000
+  (`reg1` bits 16..15). Exact MTR event grammar remains an open item (M4 §9).
+
+## 9. Data blob / tone-bank editor (M6)
+
+`ma7/gui/blobedit.py` + `ma7/gui/soundbank.py` + `ma7/gui/static/editor.html` + endpoints in
+`ma7/gui/serve.py` (full detail in `.work/ledgers/M6_blob_editor.md`; framework verification
+`.work/re/blobedit/test_blob_editor.py` and `.work/re/blobedit/test_soundbank_editor.py` both pass).
+
+### 9.1 Runtime blobs
+- Fixed-size, validated, atomic save with original backup under `ma7/gui/cache/blob_originals/`:
+  - `setup.bin` 19,992 order-sensitive `(reg,val)` writes decoded into roles: reg0 pulse (407), reg1 latch
+    (9,436), reg2 map write (9,356; annotated by register-map address/name), reg3 port-3 FIFO (745), reg10
+    address-builder (48).
+  - `startblob.bin` 340 pairs (170 latch+write to map 0x31..0x38 timing/host block).
+  - `table.bin` 128×128×11 voice blocks decoded: core A/B, K `((r1&3)<<15)|((r2&0x7f)<<8)|((r3&0x7f)<<1)`,
+    pitch P `((r4&0x3f)<<7)|(r5&0x7f)`, velocity r6, frequency F low10 `((r7&7)<<7)|(r8&0x7f)` / Fhi
+    `(r7>>3)&7`, channel/routing reg9, trigger reg10; per-program editing.
+  - `drum.bin` 128×11 GM ch9 map (47 mapped notes 35..81, reg9=0x09).
+  - `cctab.bin` 128 CC7→reg0x0c, 128 CC10→reg0x0d, 16,384×2 bend→(reg0x10,0x11).
+- HTTP API: `GET /editor`, `GET /api/blobs`, `GET /api/blob?name=&...` (filter/paging, `prog=` for table, bend
+  window for cctab), `GET /api/blob/download`, `POST /api/blob/save`, `POST /api/blob/restore` (whitelist-only,
+  400/404/413 errors).
+- Scope: `table.bin`/`drum.bin`/`cctab.bin` drive `ma7live` live port-4 injection; `setup.bin`/`startblob.bin`
+  replay raw Hw register writes; `ma7player` file playback uses the engine's internal tone bank/PCM (9.2).
+
+### 9.2 Built-in tone bank & custom engine (MIDI customization)
+- Template: tracked `ma7/engine/recompiled/M7_EmuHw/sections/data.bin` offset `0x110E0` (64 KiB; Hw `.data`
+  RVA `0x1FE000` + `0x110E0` = `0x20F0E0`/VA `0x1020F0E0`), verified byte-identical to root
+  `M7_EmuHw.dll` file offset `0x20F0E0` (segment SHA `9de9d9…6904`). Never modified by the editor.
+- 192 unique K from `table.bin`+`drum.bin` (`0x800..0x26de`): 130 core-A FM / 62 core-B PCM. FM records decode
+  header/operators/envelope with semantic length 42 B (h1 bit3=0) or 58 B (bit3=1, +16 B inline env; 2-op
+  22/38 B); PCM records decode header flags, `subK=(v8<<9)|(v9<<1)`, 15-bit BE `w10`/`w12`, format
+  ADPCM4/PCM16/special, extents/bounds and envelope fields. Sample-region/control-table/high-K summaries
+  are exposed read-only (control/wave tables 0x000..0x7FF, tone records 0x800..0x26FF, samples
+  0x2700..0xFFFF, high-K MMF RAM 0x10000..0x13FFF).
+- `GET /api/soundbank` → bank/custom-engine state + 192 decoded records + summaries.
+  `POST /api/soundbank/save` (record patches `{k,bytes_hex}` and/or full 65,536-byte `bank_hex`) writes
+  `ma7/gui/cache/custom_soundbank_64k.bin` atomically; `POST /api/soundbank/restore` removes custom bank and
+  custom engine; `POST /api/soundbank/build` copies tracked recompiled sources to a temp tree under cache,
+  patches `M7_EmuHw/sections/data.bin@0x110E0`, runs `build_recomp.py --src-root <tmp> --out
+  ma7/gui/cache/custom_engine --no-verify`, and returns hashes.
+- `/api/render?...&engine=custom` requires the built custom engine, sets `MA7_ENGINE_DIR` for `ma7player`,
+  and keys cache entries with engine mode + custom bank SHA + custom Hw SHA. Default `engine=original`.
+- UI "Tone bank (MIDI)" tab (`editor.html`): bank state/template verification, filterable 192-record list,
+  editable FM header/operators/raw bytes and PCM subK/w10/w12/format/raw bytes (overlap highlighted),
+  Save/Restore/Build actions with hashes, test-render sample MIDI with audio via `engine=custom`.
+- Verified: original-bank custom build reproduces exact original Hw `d1aec3…20165` and Smw7 `9e032c…45df4`
+  with byte-identical render; PCM length edit at K `0x83c` yields custom Hw `4ccb5b…2eb2` whose `minimal.mid`
+  render differs from original while original render stays unchanged; restore removes custom artifacts;
+  tracked `data.bin`, root DLLs and all 5 prototype blobs remain unchanged. Scope limits in §9.3.
+
+### 9.3 Limits
+- Built-in low-K bank records only (`0x800..0x26de`), plus full-bank patches; sample data at `subK` can be
+  edited via raw bytes/`bank_hex` but there is no waveform/ADPCM preview. Core-B semantic length is 39 B while
+  built-in record spacing is 14/30/40 B, so bytes past `safe_len` overlap the next record (UI highlights).
+- MMF embedded FM/PCM voices upload to runtime high-K tone RAM (K `0x10000..0x13FFF`, 16 KiB at
+  `0x10222EA0`) and are read-only in the editor; exact MTR event grammar remains open (M4 §9). Custom engine
+  builds require GNU `as`/`objcopy` and affect `ma7player` MIDI only; outputs stay under git-ignored
+  `ma7/gui/cache/`.

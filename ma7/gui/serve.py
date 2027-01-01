@@ -2,6 +2,8 @@
 """MA7 frontend bridge server: serves the web GUI, parses SMF/MMF metadata, and renders audio via MA7 engine (ma7player.exe)."""
 import os, sys, json, struct, hashlib, subprocess, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import blobedit
+import soundbank
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.dirname(HERE)
@@ -195,20 +197,34 @@ def file_info(name):
     info['name'] = name; info['size'] = len(data); info['path'] = path
     return info
 
-def run_render(name, secs, transpose, volume, seek, rate):
+def run_render(name, secs, transpose, volume, seek, rate, engine='original'):
     info = file_info(name)
     path = info['path']
     if info.get('duration'):
         max_sec = max(0.5, min(secs if secs > 0 else info['duration'] + 1.0, 300.0))
     else:
         max_sec = secs if secs > 0 else 15.0
-    key = json.dumps(["v2", name, os.path.getmtime(path), max_sec, transpose, volume, seek, rate])
+    engine = (engine or 'original').lower()
+    env = None
+    extra = ['original']
+    if engine == 'custom':
+        eng = soundbank.custom_engine_state()
+        if not eng.get('built'):
+            raise RuntimeError('custom engine not built (use POST /api/soundbank/build)')
+        bank_sha = soundbank.active_bank_sha256()
+        hw_sha = eng.get('hw_sha256', '')
+        env = os.environ.copy()
+        env['MA7_ENGINE_DIR'] = os.path.abspath(eng['dir'])
+        extra = ['custom', bank_sha, hw_sha]
+    elif engine != 'original':
+        raise ValueError("engine must be 'original' or 'custom'")
+    key = json.dumps(["v3", name, os.path.getmtime(path), max_sec, transpose, volume, seek, rate] + extra)
     h = hashlib.sha1(key.encode()).hexdigest()[:16]
     wav = os.path.join(CACHE, h + '.wav')
     meta_path = os.path.join(CACHE, h + '.json')
     if not (os.path.isfile(wav) and os.path.isfile(meta_path)):
         cmd = [PLAYER, path, wav, f"{max_sec:.3f}", str(int(transpose)), str(int(volume)), "0", str(int(rate)), str(int(seek * 1000))]
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=120, env=env)
         out = None
         for line in p.stdout.splitlines():
             line = line.strip()
@@ -221,6 +237,10 @@ def run_render(name, secs, transpose, volume, seek, rate):
     meta = json.load(open(meta_path))
     # copy render into response-friendly record
     res = dict(meta); res['wav'] = '/wav/' + os.path.basename(wav); res['seek'] = seek
+    res['engine'] = engine
+    if engine == 'custom':
+        res['custom_bank_sha256'] = extra[1]
+        res['custom_engine_hw_sha256'] = extra[2]
     return res
 
 class Handler(BaseHTTPRequestHandler):
@@ -243,6 +263,44 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == '/' or u.path == '/index.html':
                 fn = os.path.join(STATIC, 'index.html')
                 return self._send(200, open(fn, 'rb').read(), 'text/html; charset=utf-8')
+            if u.path == '/editor':
+                fn = os.path.join(STATIC, 'editor.html')
+                if not os.path.isfile(fn): return self._send(404, {'error': 'editor.html missing'})
+                return self._send(200, open(fn, 'rb').read(), 'text/html; charset=utf-8')
+            if u.path == '/api/blobs':
+                return self._send(200, {'blobs': blobedit.list_blobs()})
+            if u.path == '/api/blob':
+                name = g('name', '')
+                data = blobedit.read_blob(name)
+                kind = blobedit.blob_spec(name)['kind']
+                if kind == 'pairs':
+                    res = blobedit.parse_pairs_blob(name, data, start=g('start'), count=g('count'),
+                                                    reg=g('reg'), addr=g('addr'), role=g('role'))
+                elif kind == 'voice_table':
+                    pv = g('prog')
+                    if pv is None or pv == '':
+                        res = blobedit.parse_table(data, None)
+                    else:
+                        try: prog = int(pv, 0)
+                        except ValueError: raise ValueError('prog must be an integer 0..127')
+                        res = blobedit.parse_table(data, prog)
+                elif kind == 'drum_table':
+                    res = blobedit.parse_drum(data)
+                elif kind == 'cctab':
+                    res = blobedit.parse_cctab(data, bstart=g('bstart'), bcount=g('bcount'))
+                else:
+                    raise ValueError('unsupported blob kind')
+                res['state'] = blobedit.blob_state(name)
+                return self._send(200, res)
+            if u.path == '/api/blob/download':
+                name = g('name', '')
+                path, data = blobedit.download_blob(name)
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/octet-stream')
+                self.send_header('Content-Disposition', 'attachment; filename="%s"' % os.path.basename(path))
+                self.send_header('Content-Length', str(len(data)))
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers(); self.wfile.write(data); return
             if u.path == '/api/files':
                 out = []
                 for root, dirs, fns in os.walk(SAMPLES):
@@ -256,8 +314,10 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == '/api/info':
                 return self._send(200, file_info(g('file', '')))
             if u.path == '/api/render':
-                res = run_render(g('file', ''), float(g('secs', '0')), int(g('transpose', '0')), int(g('volume', '127')), float(g('seek', '0')), int(g('rate', '48000')))
+                res = run_render(g('file', ''), float(g('secs', '0')), int(g('transpose', '0')), int(g('volume', '127')), float(g('seek', '0')), int(g('rate', '48000')), g('engine', 'original'))
                 return self._send(200, res)
+            if u.path == '/api/soundbank':
+                return self._send(200, soundbank.get_soundbank_view())
             if u.path == '/api/live':
                 # run live4.exe scripted performance (live port-4 note injection through MA7 core)
                 p = subprocess.run([LIVE], capture_output=True, text=True, timeout=60)
@@ -278,6 +338,55 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header('Accept-Ranges', 'bytes')
                 self.end_headers(); self.wfile.write(data); return
             return self._send(404, {'error': 'not found'})
+        except ValueError as e:
+            return self._send(400, {'error': str(e)})
+        except FileNotFoundError as e:
+            return self._send(404, {'error': str(e)})
+        except Exception as e:
+            return self._send(500, {'error': str(e)})
+    def do_POST(self):
+        try:
+            u = urllib.parse.urlparse(self.path)
+            try:
+                length = int(self.headers.get('Content-Length') or 0)
+            except ValueError:
+                length = 0
+            if length > 4 * 1024 * 1024:
+                return self._send(413, {'error': 'payload too large'})
+            raw = self.rfile.read(length) if length > 0 else b'{}'
+            try:
+                body = json.loads(raw.decode('utf-8') or '{}')
+            except Exception:
+                return self._send(400, {'error': 'invalid JSON body'})
+            if not isinstance(body, dict):
+                return self._send(400, {'error': 'JSON object body required'})
+            if u.path == '/api/blob/save':
+                name = body.get('name', '')
+                blobedit.blob_spec(name)
+                payload = body.get('payload')
+                if payload is None:
+                    payload = dict(body)
+                    payload.pop('name', None)
+                res = blobedit.save_blob(name, payload)
+                return self._send(200, res)
+            if u.path == '/api/blob/restore':
+                name = body.get('name', '')
+                res = blobedit.restore_blob(name)
+                return self._send(200, res)
+            if u.path == '/api/soundbank/save':
+                res = soundbank.save_bank(body)
+                return self._send(200, res)
+            if u.path == '/api/soundbank/restore':
+                res = soundbank.restore_custom()
+                return self._send(200, res)
+            if u.path == '/api/soundbank/build':
+                res = soundbank.build_custom_engine()
+                return self._send(200, res)
+            return self._send(404, {'error': 'not found'})
+        except ValueError as e:
+            return self._send(400, {'error': str(e)})
+        except FileNotFoundError as e:
+            return self._send(404, {'error': str(e)})
         except Exception as e:
             return self._send(500, {'error': str(e)})
 

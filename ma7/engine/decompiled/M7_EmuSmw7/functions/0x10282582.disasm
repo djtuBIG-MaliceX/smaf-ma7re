@@ -1,0 +1,22 @@
+// IDA decompiler failure fallback: capstone x86 disassembly
+// name: __endthreadex
+// address: 0x10282582
+// end: 0x102825b2
+
+10282582  a1288b7910               mov eax, dword ptr [0x10798b28]
+10282587  85c0                     test eax, eax
+10282589  7402                     je 0x1028258d
+1028258b  ffd0                     call eax
+1028258d  56                       push esi
+1028258e  e8c3260000               call 0x10284c56
+10282593  8bf0                     mov esi, eax
+10282595  85f6                     test esi, esi
+10282597  7508                     jne 0x102825a1
+10282599  6a10                     push 0x10
+1028259b  e87af5ffff               call 0x10281b1a
+102825a0  59                       pop ecx
+102825a1  56                       push esi
+102825a2  e867280000               call 0x10284e0e
+102825a7  59                       pop ecx
+102825a8  ff742408                 push dword ptr [esp + 8]
+102825ac  ff15e8502910             call dword ptr [0x102950e8]

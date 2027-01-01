@@ -1,0 +1,1061 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MA7 Sound Bank / Blob Editor</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1f2630;--border:#30363d;--fg:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--accent2:#3fb950;--warn:#d29922;--pink:#f778ba;--red:#f85149}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 "Segoe UI",system-ui,sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--border);background:var(--panel)}
+header h1{font-size:15px;margin:0;font-weight:600}
+header .tag{font-size:11px;color:var(--muted);border:1px solid var(--border);padding:1px 6px;border-radius:9px;text-decoration:none}
+header .tag:hover{border-color:var(--accent);color:var(--fg)}
+.wrap{display:grid;grid-template-columns:260px 1fr;min-height:calc(100vh - 45px)}
+aside{border-right:1px solid var(--border);background:var(--panel);padding:10px;overflow:auto;max-height:calc(100vh - 45px)}
+aside h2{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:10px 4px 6px}
+aside ul.scope{font-size:11px;padding-left:16px;margin:4px 0;color:var(--muted)}
+aside ul.scope li{margin-bottom:5px}
+aside code{background:#21262d;padding:0 3px;border-radius:3px}
+.tab{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 8px;border-radius:6px;cursor:pointer;border:1px solid transparent;margin-bottom:2px;font-size:12px}
+.tab:hover{background:var(--panel2)}
+.tab.sel{background:#1f2d3d;border-color:var(--accent)}
+.tab .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tab .sz{font-size:10px;color:var(--muted)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;background:#3fb950}
+.dot.mod{background:var(--warn)}
+.dot.miss{background:var(--red)}
+main{padding:14px 16px 40px;overflow:auto;max-height:calc(100vh - 45px)}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.ctl{display:flex;flex-direction:column;gap:3px;min-width:110px}
+.ctl label{font-size:11px;color:var(--muted)}
+input[type=number],input[type=text],select{background:var(--panel2);color:var(--fg);border:1px solid var(--border);border-radius:5px;padding:4px 6px;font:inherit}
+input[type=number]{width:80px}
+select{min-width:110px}
+button{background:#21262d;color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit}
+button:hover{border-color:var(--accent)}
+button.primary{background:#1f6feb;border-color:#1f6feb;color:#fff;font-weight:600}
+button.primary:hover{background:#388bfd}
+button:disabled{opacity:.45;cursor:default}
+button.small{padding:2px 7px;font-size:11px}
+a.btn{display:inline-block;background:#21262d;color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:6px 12px;text-decoration:none}
+a.btn:hover{border-color:var(--accent)}
+.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.status{font-size:12px;color:var(--muted);margin-left:6px;flex:1;min-width:140px}
+.status.ok{color:var(--accent2)}
+.status.err{color:var(--red)}
+.status.warn{color:var(--warn)}
+h3{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 8px}
+.muted{color:var(--muted)}
+.mono{font-family:Consolas,monospace}
+.pill{display:inline-block;font-size:11px;padding:1px 6px;border-radius:8px;background:#21262d;border:1px solid var(--border);margin:0 4px 4px 0}
+.pill b{color:var(--fg)}
+.stats{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+.stats b{color:var(--fg)}
+.table-wrap{max-height:520px;overflow:auto;border:1px solid var(--border);border-radius:6px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{text-align:left;padding:3px 6px;border-bottom:1px solid #21262d;white-space:nowrap}
+th{color:var(--muted);font-weight:500;font-size:11px;position:sticky;top:0;background:var(--panel);z-index:1}
+tr.mapped td{background:#131c17}
+tr.unmapped td{color:#6e7681}
+td input[type=number]{width:52px;padding:1px 3px;font-size:11px;background:#0d1117;border-color:#30363d}
+td .idx{color:var(--muted);font-family:Consolas,monospace}
+.role{font-size:10px;padding:1px 5px;border-radius:7px;background:#21262d;border:1px solid var(--border)}
+.role.map_write{color:#79c0ff;border-color:#1f4b7a}
+.role.latch{color:#d2a8ff;border-color:#4b3a6b}
+.role.pulse{color:#7ee787;border-color:#245c33}
+.role.port3_fifo{color:#ffa657;border-color:#6b4423}
+.role.addr10{color:#f778ba;border-color:#6b2f4f}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:1100px){.grid2{grid-template-columns:1fr}}
+.addrlist{max-height:120px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px;margin-top:6px;background:#0b0f14}
+.count-warn{color:var(--red);font-weight:600}
+.count-ok{color:var(--muted)}
+.pager{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+#m4hook{font-size:11px;border:1px dashed var(--border);border-radius:6px;padding:8px;background:#0b0f14}
+.tonehead{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tone-detail{background:#0b0f14;border-top:1px solid var(--border);padding:8px 10px}
+.tone-detail h4{margin:6px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.rawgrid{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.rawbyte{display:flex;flex-direction:column;align-items:center;font-size:9px;color:var(--muted)}
+.rawbyte input{width:38px;padding:1px 2px;font-size:11px;text-align:center;background:#0d1117;border:1px solid #30363d}
+.rawbyte.ov input{border-color:var(--warn);background:#241c0b}
+.rawbyte.ed input{border-color:var(--accent2)}
+.optable td,.optable th{padding:2px 5px;font-size:11px}
+.optable input[type=number]{width:40px;padding:1px 2px;font-size:11px}
+.tag-fm{color:#f778ba;border-color:#6b2f4f}
+.tag-pcm{color:#79c0ff;border-color:#1f4b7a}
+.pending{color:var(--warn)}
+</style>
+</head>
+<body>
+<header>
+  <h1>MA7 Sound Bank / Blob Editor</h1>
+  <span class="tag">live-path runtime blobs · ma7/prototype/</span>
+  <a class="tag" href="/">← Player GUI</a>
+</header>
+<div class="wrap">
+  <aside>
+    <h2>Blobs</h2>
+    <div id="blobTabs"><span class="muted">loading…</span></div>
+    <h2>Scope</h2>
+    <ul class="scope">
+      <li><code>table.bin</code>, <code>drum.bin</code>, <code>cctab.bin</code>: affect <b>ma7live</b> direct port-4 note injection (host loads these blobs at init).</li>
+      <li><code>setup.bin</code>, <code>startblob.bin</code>: affect <b>Hw register replay</b> for the live path (raw <code>Hw_WriteReg</code> pairs).</li>
+      <li><code>ma7player</code> MIDI/MMF playback uses the engine's internal sound bank (tone tables/PCM) — these blobs do not affect it.</li>
+      <li>Blobs are 2005 ATS-build specific and captured/probed at 48 kHz; edits are validated for fixed size/ranges and written atomically.</li>
+    </ul>
+    <h2>Sound bank editor</h2>
+    <div id="m4hook" class="muted">Tone bank (MIDI) tab edits the built-in 64 KiB Hw tone bank and builds a custom engine under <code>cache/custom_engine</code> for <code>ma7player</code> MIDI renders. MMF files upload their own FM/PCM voices into runtime high-K tone RAM (K 0x10000..0x13FFF, M4 §1.5), which is unaffected by built-in bank edits.</div>
+  </aside>
+  <main>
+    <div class="panel" id="blobHeader"><span class="muted">Select a blob in the sidebar.</span></div>
+    <div class="panel toolbar">
+      <button id="saveBtn" class="primary" disabled>Save blob</button>
+      <button id="restoreBtn" disabled>Restore original</button>
+      <a id="dlBtn" class="btn" href="#" style="pointer-events:none;opacity:.45">Download</a>
+      <span id="status" class="status"></span>
+    </div>
+    <div id="view"></div>
+  </main>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const TRIGGER_NAMES = {0x80:'key-off',0x90:'prepare',0xb0:'release',0xc0:'key-on'};
+const MAP_ADDR_NAMES = {
+  0x00:'control/serial',0x0a:'stream-0 descriptor',0x0b:'stream-0 control',0x0c:'strip volume (CC7)',
+  0x0d:'strip pan (CC10)',0x0e:'sustain/CC64',0x0f:'modulation',0x10:'bend MSB',0x11:'bend LSB',
+  0x12:'CC71',0x13:'CC74',0x14:'strip route (mc/direct/bus)',0x15:'reverb send',0x16:'chorus send',
+  0x17:'dry/main send',0x31:'voice-timing 0x31',0x32:'voice-timing 0x32',0x33:'voice-timing 0x33',
+  0x34:'voice-timing 0x34',0x35:'voice-timing 0x35',0x36:'voice-timing 0x36',0x37:'voice-timing 0x37',
+  0x38:'voice-timing 0x38',0x64:'volume/amp 0x64',0x65:'volume/amp 0x65',0x66:'volume/amp 0x66',
+  0x67:'volume/amp 0x67',0x68:'volume/amp 0x68',0x69:'volume/amp 0x69',0x72:'master channel select',
+  0x73:'master TableB byte0',0x74:'master TableB byte1',0x75:'master TableB byte2',0x76:'master TableB byte3',
+  0x77:'master TableB byte4',0x78:'master TableB byte5',0x79:'master route/byte6',0x7a:'3D 0x7a',0x7b:'3D 0x7b',
+  0x7c:'3D 0x7c',0x86:'routing ch0 mode',0x87:'routing ch0 value',0x8c:'routing ch1 mode',0x8d:'routing ch1 value'
+};
+let BLOBS = [];
+let activeName = null;
+let dirty = false;
+let view = null;
+
+function hex2(n){ return (n & 255).toString(16).padStart(2,'0'); }
+function addrName(a){ return MAP_ADDR_NAMES[a] || ('map 0x' + hex2(a)); }
+function noteName(n){ return NOTE_NAMES[n % 12] + (Math.floor(n / 12) - 1); }
+function setMsg(text, cls){ const el = $('status'); el.textContent = text || ''; el.className = 'status' + (cls ? ' ' + cls : ''); }
+function setDirty(v){ dirty = !!v; }
+
+function bytesToHex(arr){
+  let s = '';
+  for (let i = 0; i < arr.length; i++) s += hex2(arr[i]);
+  return s;
+}
+function hexToBytes(h){
+  const a = new Uint8Array(h.length >> 1);
+  for (let i = 0; i < a.length; i++) a[i] = parseInt(h.substr(i*2, 2), 16);
+  return a;
+}
+
+function computeDecoded(bs){
+  const r0 = bs[0], r1 = bs[1], r2 = bs[2], r3 = bs[3], r4 = bs[4], r5 = bs[5],
+        r6 = bs[6], r7 = bs[7], r8 = bs[8], r9 = bs[9], r10 = bs[10];
+  const K = ((r1 & 3) << 15) | ((r2 & 0x7f) << 8) | ((r3 & 0x7f) << 1);
+  const P = ((r4 & 0x3f) << 7) | (r5 & 0x7f);
+  const F_low10 = ((r7 & 0x07) << 7) | (r8 & 0x7f);
+  const Fhi = (r7 >> 3) & 7;
+  const F = (Fhi << 10) | F_low10;
+  return {
+    core: (r0 & 0x40) ? 'B' : 'A', voice_sel: r0 & 0x3f,
+    K, K_hex: '0x' + K.toString(16), P, F, F_low10, Fhi, vel: r6,
+    strip: r9 & 0x3f, routing: r9 === 0x09 ? 'drum' : ((r9 & 0x40) ? 'melodic' : 'direct'),
+    trig: r10, trigger: TRIGGER_NAMES[r10] || ('0x' + hex2(r10))
+  };
+}
+function decodedBrief(d){
+  return `<span class="muted">core ${d.core}·${d.voice_sel} K ${d.K_hex} P ${d.P} F ${d.F} vel ${d.vel} ch ${d.strip} ${esc(d.routing)} ${esc(d.trigger)}</span>`;
+}
+
+function decoratePairs(pairs){
+  let latch = null;
+  for (let i = 0; i < pairs.length; i++){
+    const p = pairs[i];
+    p.reg = p.reg & 15; p.val = p.val & 255; p.index = i;
+    delete p.addr; delete p.addr_name; delete p.detail;
+    if (p.reg === 0){ p.role = 'pulse'; p.detail = 'pulse 0x' + hex2(p.val); }
+    else if (p.reg === 1){ latch = p.val; p.role = 'latch'; p.addr = p.val; p.addr_name = addrName(p.val); }
+    else if (p.reg === 2){ p.role = 'map_write'; p.addr = latch; if (latch != null) p.addr_name = addrName(latch); }
+    else if (p.reg === 3){ p.role = 'port3_fifo'; p.detail = 'port-3 FIFO byte'; }
+    else if (p.reg === 10){ p.role = 'addr10'; p.detail = '21-bit address builder byte'; }
+    else { p.role = 'write_reg_' + p.reg; p.detail = 'Hw_WriteReg(' + p.reg + ', 0x' + hex2(p.val) + ')'; }
+  }
+  return pairs;
+}
+
+async function api(url, opts){
+  const r = await fetch(url, opts);
+  let data = null;
+  try { data = await r.json(); } catch(e) { data = {error:'bad response'}; }
+  if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+  return data;
+}
+
+async function loadBlobList(){
+  try{
+    const res = await api('/api/blobs');
+    BLOBS = res.blobs;
+    renderTabs();
+  }catch(e){ setMsg('Failed to load blob list: ' + e.message, 'err'); }
+}
+
+function renderTabs(){
+  const el = $('blobTabs');
+  if (!BLOBS.length){ el.innerHTML = '<span class="muted">no blobs</span>'; return; }
+  const sbCls = (activeName === '__tonebank__' ? 'tab sel' : 'tab');
+  el.innerHTML = BLOBS.map(b => {
+    const cls = (b.name === activeName ? 'tab sel' : 'tab');
+    const dot = !b.exists ? 'miss' : (b.modified ? 'mod' : '');
+    return `<div class="${cls}" data-name="${esc(b.name)}" title="${esc(b.description)}">
+      <span class="nm"><span class="dot ${dot}"></span>${esc(b.name)}</span>
+      <span class="sz">${b.size} B${b.modified ? ' · edited' : ''}</span></div>`;
+  }).join('') + `<div class="${sbCls}" data-name="__tonebank__" title="Built-in 64 KiB tone bank (MIDI playback via custom engine)">
+      <span class="nm"><span class="dot"></span>Tone bank (MIDI)</span>
+      <span class="sz">64 KiB · 192 K</span></div>`;
+  el.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+    if (t.dataset.name === '__tonebank__') openToneBank(); else openBlob(t.dataset.name);
+  });
+}
+
+function renderHeader(data){
+  const st = data.state || {};
+  $('blobHeader').innerHTML = `
+    <div class="row" style="align-items:center;justify-content:space-between">
+      <div><span style="font-size:15px;font-weight:600">${esc(data.name)}</span>
+        <span class="pill" style="margin-left:8px">${esc(data.kind)}</span>
+        <span class="pill">${data.size} B${data.expected_size ? ' / ' + data.expected_size + ' B' : ''}</span>
+        ${st.modified ? '<span class="pill" style="color:var(--warn);border-color:var(--warn)">modified vs original</span>' : '<span class="pill" style="color:var(--accent2);border-color:#245c33">matches original</span>'}
+      </div>
+      <div class="muted mono" style="font-size:11px">sha256 ${esc((st.sha256 || '').slice(0,16))}…</div>
+    </div>
+    <div class="muted" style="margin-top:6px;font-size:12px">${esc(BLOBS.find(b => b.name === data.name)?.description || '')}</div>`;
+  $('saveBtn').disabled = false;
+  $('restoreBtn').disabled = !st.backup_exists;
+  const dl = $('dlBtn');
+  dl.href = '/api/blob/download?name=' + encodeURIComponent(data.name);
+  dl.style.pointerEvents = 'auto'; dl.style.opacity = '1';
+}
+
+async function openBlob(name){
+  if (dirty && !confirm('Discard unsaved changes to ' + activeName + '?')) return;
+  activeName = name; setDirty(false); view = null;
+  setMsg('Loading ' + name + '…', 'warn');
+  try{
+    const data = await api('/api/blob?name=' + encodeURIComponent(name));
+    renderHeader(data);
+    const kind = data.kind;
+    if (name === 'table.bin') await renderTableView(data);
+    else if (name === 'drum.bin') renderDrumView(data);
+    else if (name === 'cctab.bin') renderCctabView(data);
+    else renderPairsView(data);
+    renderTabs();
+    setMsg(readyMsg(), 'ok');
+  }catch(e){ setMsg('Load failed: ' + e.message, 'err'); }
+}
+function readyMsg(){
+  if (!view) return '';
+  if (view.kind === 'pairs') return `${view.pairs.length} pairs (${view.specCount} required) · edit cells, Save to write ${activeName}`;
+  if (view.kind === 'voice_table') return `program ${view.prog} · ${view.rows.length} notes · edit cells, Save to write table.bin`;
+  if (view.kind === 'drum_table') return `${view.rows.length} drum rows · edit cells, Save to write drum.bin`;
+  if (view.kind === 'cctab') return `CC7/CC10/bend tables loaded · edit cells, Save to write cctab.bin`;
+  if (view.kind === 'tonebank') return `${view.data.record_count} tone records · active bank ${view.data.bank_source}${view.edits.size ? ' · '+view.edits.size+' pending record edit(s)' : ''}`;
+  return '';
+}
+
+/* ---------------- pairs view (setup.bin / startblob.bin) ---------------- */
+function renderPairsView(data){
+  view = {
+    kind: 'pairs', name: data.name, pairs: decoratePairs(data.pairs),
+    specCount: data.pair_count, summary: data.summary,
+    filter: {reg: 'all', addr: '', role: 'all'}, page: 0, pageSize: 200
+  };
+  const s = data.summary;
+  const addrPills = (s.map_addr_counts || []).map(a =>
+    `<span class="pill">0x${hex2(a.addr)} <b>${esc(a.name)}</b> ×${a.count}</span>`).join('') || '<span class="muted">none</span>';
+  const regPills = Object.keys(s.reg_counts).sort((a,b)=>+a-+b).map(r => {
+    const role = ({'0':'pulse','1':'latch','2':'map_write','3':'port3_fifo','10':'addr10'})[r] || 'other';
+    return `<span class="pill">reg ${r} <b>${role}</b> ×${s.reg_counts[r]}</span>`;
+  }).join('');
+  $('view').innerHTML = `
+    <div class="panel">
+      <h3>Decoded traffic summary</h3>
+      <div>${regPills}</div>
+      <div class="muted" style="font-size:11px;margin-top:4px">Map-address write counts (grouped):</div>
+      <div class="addrlist">${addrPills}</div>
+    </div>
+    <div class="panel">
+      <div class="row">
+        <div class="ctl"><label>Filter reg</label><select id="fReg">
+          <option value="all">all regs</option>${[0,1,2,3,10].map(r=>`<option value="${r}">reg ${r}</option>`).join('')}
+        </select></div>
+        <div class="ctl"><label>Filter map addr (0x31 / 49)</label><input type="text" id="fAddr" placeholder="any" style="width:130px"></div>
+        <div class="ctl"><label>Filter role</label><select id="fRole">
+          <option value="all">all roles</option>
+          <option value="pulse">pulse</option><option value="latch">latch</option>
+          <option value="map_write">map_write</option><option value="port3_fifo">port3_fifo</option>
+          <option value="addr10">addr10</option>
+        </select></div>
+        <div class="ctl"><label>Rows per page</label><select id="pageSize">
+          <option value="100">100</option><option value="200" selected>200</option><option value="500">500</option>
+        </select></div>
+        <button id="addPairBtn">+ Append pair</button>
+        <span id="pairCount" class="muted" style="font-size:12px"></span>
+      </div>
+      <div class="pager">
+        <button id="prevPage" class="small">◀ Prev</button>
+        <span id="pageInfo" class="muted"></span>
+        <button id="nextPage" class="small">Next ▶</button>
+        <span class="muted" style="font-size:11px">Add/delete changes pair count — fixed blob size requires exactly ${data.pair_count} pairs to save.</span>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>#</th><th>reg</th><th>val</th><th>role</th><th>map addr</th><th>register name / detail</th><th>ops</th></tr></thead>
+        <tbody id="pairBody"></tbody>
+      </table></div>
+    </div>`;
+  $('fReg').value = 'all';
+  $('fReg').onchange = e => { view.filter.reg = e.target.value; view.page = 0; renderPairsTable(); };
+  $('fAddr').oninput = e => { view.filter.addr = e.target.value.trim(); view.page = 0; renderPairsTable(); };
+  $('fRole').onchange = e => { view.filter.role = e.target.value; view.page = 0; renderPairsTable(); };
+  $('pageSize').onchange = e => { view.pageSize = +e.target.value; view.page = 0; renderPairsTable(); };
+  $('addPairBtn').onclick = () => {
+    view.pairs.push({reg: 0, val: 0});
+    decoratePairs(view.pairs);
+    view.page = Math.max(0, Math.ceil(filteredPairs().length / view.pageSize) - 1);
+    setDirty(true); renderPairsTable();
+  };
+  $('prevPage').onclick = () => { if (view.page > 0){ view.page--; renderPairsTable(); } };
+  $('nextPage').onclick = () => { view.page++; renderPairsTable(); };
+  $('pairBody').onchange = e => {
+    const inp = e.target.closest('input[data-idx]');
+    if (!inp) return;
+    const idx = +inp.dataset.idx, field = inp.dataset.field;
+    const p = view.pairs[idx]; if (!p) return;
+    let v = parseInt(inp.value, 10); if (isNaN(v)) v = 0;
+    if (field === 'reg') v = Math.max(0, Math.min(15, v)); else v = Math.max(0, Math.min(255, v));
+    p[field] = v;
+    decoratePairs(view.pairs);
+    setDirty(true); renderPairsTable();
+  };
+  $('pairBody').onclick = e => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const idx = +btn.dataset.idx, act = btn.dataset.act;
+    if (act === 'ins'){ view.pairs.splice(idx + 1, 0, {reg: 0, val: 0}); decoratePairs(view.pairs); setDirty(true); renderPairsTable(); }
+    else if (act === 'del'){ view.pairs.splice(idx, 1); decoratePairs(view.pairs); setDirty(true); renderPairsTable(); }
+  };
+  renderPairsTable();
+}
+
+function filteredPairs(){
+  const f = view.filter;
+  let addrVal = null;
+  if (f.addr !== ''){
+    const s = f.addr.toLowerCase();
+    addrVal = s.startsWith('0x') ? parseInt(s, 16) : parseInt(s, 10);
+    if (isNaN(addrVal)) addrVal = -1;
+  }
+  const reg = f.reg === 'all' ? null : +f.reg;
+  return view.pairs.filter(p =>
+    (reg === null || p.reg === reg) &&
+    (addrVal === null || p.addr === addrVal) &&
+    (f.role === 'all' || p.role === f.role));
+}
+
+function renderPairsTable(){
+  const list = filteredPairs();
+  const total = list.length;
+  const pages = Math.max(1, Math.ceil(total / view.pageSize));
+  if (view.page >= pages) view.page = pages - 1;
+  if (view.page < 0) view.page = 0;
+  const s = view.page * view.pageSize;
+  const slice = list.slice(s, s + view.pageSize);
+  $('pageInfo').textContent = `page ${view.page + 1} / ${pages} · showing ${total ? s + 1 : 0}–${s + slice.length} of ${total} matching (${view.pairs.length} total)`;
+  $('prevPage').disabled = view.page <= 0;
+  $('nextPage').disabled = view.page >= pages - 1;
+  const pc = $('pairCount');
+  const okCount = view.pairs.length === view.specCount;
+  pc.textContent = `pairs: ${view.pairs.length} / ${view.specCount} required`;
+  pc.className = okCount ? 'count-ok' : 'count-warn';
+  $('pairBody').innerHTML = slice.map(p => {
+    const addr = p.addr == null ? '' : ('0x' + hex2(p.addr));
+    const name = p.addr_name ? p.addr_name : (p.detail || '');
+    return `<tr>
+      <td class="idx">${p.index}</td>
+      <td><input type="number" min="0" max="15" value="${p.reg}" data-idx="${p.index}" data-field="reg"></td>
+      <td><input type="number" min="0" max="255" value="${p.val}" data-idx="${p.index}" data-field="val"></td>
+      <td><span class="role ${esc(p.role)}">${esc(p.role)}</span></td>
+      <td class="mono">${addr}</td>
+      <td>${esc(name)}</td>
+      <td><button class="small" data-act="ins" data-idx="${p.index}" title="insert after">+</button>
+          <button class="small" data-act="del" data-idx="${p.index}" title="delete">×</button></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="7" class="muted">No pairs match the filter.</td></tr>';
+}
+
+/* ---------------- table.bin view ---------------- */
+async function renderTableView(summaryData){
+  const programs = summaryData.programs || [];
+  $('view').innerHTML = `
+    <div class="panel">
+      <div class="row">
+        <div class="ctl" style="min-width:330px"><label>Program (0..127)</label>
+          <select id="progSel">${programs.map(p => `<option value="${p.prog}">${p.prog}: ${esc(p.name)}</option>`).join('')}</select>
+        </div>
+        <div id="progInfo" class="muted" style="font-size:12px"></div>
+      </div>
+      <div class="muted" style="font-size:11px;margin-top:8px">Voice block bytes: <b>r0</b> core/voice select (bit6=core B) · <b>r1–r3</b> tone index K · <b>r4–r5</b> pitch P · <b>r6</b> velocity/level · <b>r7–r8</b> frequency F · <b>r9</b> channel/routing (0x40|ch melodic, 0x09 drum) · <b>r10</b> trigger (0x90 prepare, 0xc0 key-on, 0x80 key-off, 0xb0 release). Affects <b>ma7live</b> direct port-4 injection only.</div>
+    </div>
+    <div class="panel">
+      <div class="table-wrap" style="max-height:600px"><table>
+        <thead><tr><th>Note</th>${Array.from({length:11},(_,i)=>`<th>r${i}</th>`).join('')}<th>decoded</th></tr></thead>
+        <tbody id="voiceBody"></tbody>
+      </table></div>
+    </div>`;
+  view = {kind:'voice_table', name:'table.bin', programs: programs, prog: 0, rows: [], dirtyRows: new Set()};
+  const progSel = $('progSel');
+  progSel.onchange = async () => {
+    if (dirty && !confirm('Discard unsaved edits?')) { progSel.value = view.prog; return; }
+    setDirty(false);
+    await loadTableProgram(+progSel.value);
+    setMsg(readyMsg(), 'ok');
+  };
+  await loadTableProgram(0);
+  renderVoiceRows('voiceBody', false);
+  $('voiceBody').onchange = handleVoiceChange;
+}
+
+async function loadTableProgram(prog){
+  const data = await api('/api/blob?name=table.bin&prog=' + prog);
+  view.prog = prog;
+  view.rows = data.rows;
+  view.dirtyRows = new Set();
+  $('progInfo').innerHTML = `<span class="pill">${esc(data.program_name)}</span> <span class="pill">core A: ${data.core_a_notes} notes</span> <span class="pill">core B: ${data.core_b_notes} notes</span> <span class="pill">${data.size} B</span>`;
+  renderTabs();
+}
+
+function renderVoiceRows(tbodyId, drumMode){
+  const body = $(tbodyId);
+  if (!body) return;
+  body.innerHTML = view.rows.map(r => {
+    const d = computeDecoded(r.bytes);
+    const cls = drumMode ? (r.mapped ? 'mapped' : 'unmapped') : '';
+    return `<tr class="${cls}" data-note="${r.note}">
+      <td><b>${esc(r.note_name)}</b> <span class="idx">${r.note}</span>${drumMode && r.drum_name ? ' <span class="muted">'+esc(r.drum_name)+'</span>' : ''}</td>
+      ${r.bytes.map((b, i) => `<td><input type="number" min="0" max="255" value="${b}" data-note="${r.note}" data-col="${i}"></td>`).join('')}
+      <td class="decoded">${decodedBrief(d)}</td>
+    </tr>`;
+  }).join('');
+}
+
+function handleVoiceChange(e){
+  const inp = e.target.closest('input[data-note]');
+  if (!inp) return;
+  const note = +inp.dataset.note, col = +inp.dataset.col;
+  let v = parseInt(inp.value, 10); if (isNaN(v)) v = 0;
+  v = Math.max(0, Math.min(255, v));
+  const row = view.rows[note];
+  row.bytes[col] = v;
+  const tr = inp.closest('tr');
+  tr.querySelector('.decoded').innerHTML = decodedBrief(computeDecoded(row.bytes));
+  if (view.kind === 'drum_table') {
+    row.mapped = row.bytes.some(b => b !== 0);
+    row.decoded = computeDecoded(row.bytes);
+    tr.className = row.mapped ? 'mapped' : 'unmapped';
+  }
+  view.dirtyRows.add(note);
+  setDirty(true);
+  setMsg(readyMsg(), 'warn');
+}
+
+/* ---------------- drum.bin view ---------------- */
+function renderDrumView(data){
+  view = {kind:'drum_table', name:'drum.bin', rows: data.rows, dirtyRows: new Set()};
+  $('view').innerHTML = `
+    <div class="panel">
+      <div class="stats">
+        <span>mapped notes: <b>${data.mapped_count}</b> (${data.mapped_notes.length ? 'notes ' + data.mapped_notes[0] + '–' + data.mapped_notes[data.mapped_notes.length-1] : 'none'})</span>
+        <span>size: <b>${data.size} B</b> (128 × 11)</span>
+        <span>GM ch9 drum map; affects <b>ma7live</b> only</span>
+      </div>
+      <div class="muted" style="font-size:11px;margin-top:6px">Unmapped rows are zero and skipped by the live harness (notes outside 35..81); mapped rows carry reg9=0x09 and drum tone indices.</div>
+    </div>
+    <div class="panel">
+      <div class="table-wrap" style="max-height:600px"><table>
+        <thead><tr><th>Note</th>${Array.from({length:11},(_,i)=>`<th>r${i}</th>`).join('')}<th>decoded</th></tr></thead>
+        <tbody id="voiceBody"></tbody>
+      </table></div>
+    </div>`;
+  renderVoiceRows('voiceBody', true);
+  $('voiceBody').onchange = handleVoiceChange;
+}
+
+/* ---------------- cctab.bin view ---------------- */
+function renderCctabView(data){
+  const bend = hexToBytes(data.bend.bend_hex);
+  view = {
+    kind:'cctab', name:'cctab.bin',
+    cc7: data.cc7.values.slice(), cc10: data.cc10.values.slice(),
+    bend, bstart: 0, bcount: 128
+  };
+  const b = data.bend;
+  $('view').innerHTML = `
+    <div class="panel">
+      <div class="stats">
+        <span>CC7→reg 0x0c: <b>${data.cc7.min}..${data.cc7.max}</b> (${data.cc7.unique} distinct)</span>
+        <span>CC10→reg 0x0d: <b>${data.cc10.min}..${data.cc10.max}</b> (${data.cc10.unique} distinct)</span>
+        <span>bend14 pairs: <b>${b.count}</b> (${b.distinct_pairs} distinct)</span>
+        <span>min/center/max pairs: <b>${b.min_pair.map(x=>hex2(x)).join(' ')}</b> / <b>${b.center_pair.map(x=>hex2(x)).join(' ')}</b> / <b>${b.max_pair.map(x=>hex2(x)).join(' ')}</b></span>
+      </div>
+      <div class="muted" style="font-size:11px;margin-top:6px">CTAB is used by ma7live for live CC injection (CC7 volume→reg0x0c, CC10 pan→reg0x0d, pitch bend→regs0x10/0x11).</div>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <h3>CC7 → volume byte (reg 0x0c)</h3>
+        <div class="table-wrap" style="max-height:280px"><table>
+          <thead><tr><th>CC7</th><th>byte</th></tr></thead>
+          <tbody id="cc7Body">${view.cc7.map((v,i)=>`<tr><td class="idx">${i}</td><td><input type="number" min="0" max="255" value="${v}" data-kind="cc7" data-i="${i}"></td></tr>`).join('')}</tbody>
+        </table></div>
+      </div>
+      <div class="panel">
+        <h3>CC10 → pan byte (reg 0x0d)</h3>
+        <div class="table-wrap" style="max-height:280px"><table>
+          <thead><tr><th>CC10</th><th>byte</th></tr></thead>
+          <tbody id="cc10Body">${view.cc10.map((v,i)=>`<tr><td class="idx">${i}</td><td><input type="number" min="0" max="255" value="${v}" data-kind="cc10" data-i="${i}"></td></tr>`).join('')}</tbody>
+        </table></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="row">
+        <div class="ctl"><label>Bend window start (0..16383)</label><input type="number" id="bStart" min="0" max="16383" value="0"></div>
+        <div class="ctl"><label>Window size</label><select id="bCount">
+          <option value="32">32</option><option value="64">64</option><option value="128" selected>128</option>
+          <option value="256">256</option><option value="512">512</option>
+        </select></div>
+        <button id="bShow" class="small">Show window</button>
+        <button id="bPrev" class="small">◀ Prev window</button>
+        <button id="bNext" class="small">Next window ▶</button>
+        <button id="bCenter" class="small">Jump to center (8192)</button>
+        <span id="bInfo" class="muted" style="font-size:12px"></span>
+      </div>
+      <div class="table-wrap" style="max-height:360px;margin-top:8px"><table>
+        <thead><tr><th>bend14</th><th>b0 (reg 0x10)</th><th>b1 (reg 0x11)</th><th>pair hex</th></tr></thead>
+        <tbody id="bendBody"></tbody>
+      </table></div>
+    </div>`;
+  $('cc7Body').onchange = e => {
+    const inp = e.target.closest('input[data-kind="cc7"]'); if (!inp) return;
+    let v = parseInt(inp.value, 10); if (isNaN(v)) v = 0; v = Math.max(0, Math.min(255, v));
+    view.cc7[+inp.dataset.i] = v; setDirty(true);
+  };
+  $('cc10Body').onchange = e => {
+    const inp = e.target.closest('input[data-kind="cc10"]'); if (!inp) return;
+    let v = parseInt(inp.value, 10); if (isNaN(v)) v = 0; v = Math.max(0, Math.min(255, v));
+    view.cc10[+inp.dataset.i] = v; setDirty(true);
+  };
+  $('bShow').onclick = () => { view.bstart = Math.max(0, Math.min(16383, +$('bStart').value || 0)); view.bcount = +$('bCount').value; renderBendWindow(); };
+  $('bPrev').onclick = () => { view.bstart = Math.max(0, view.bstart - view.bcount); $('bStart').value = view.bstart; renderBendWindow(); };
+  $('bNext').onclick = () => { view.bstart = Math.max(0, Math.min(16383, view.bstart + view.bcount)); $('bStart').value = view.bstart; renderBendWindow(); };
+  $('bCenter').onclick = () => { view.bstart = Math.max(0, 8192 - (view.bcount >> 1)); $('bStart').value = view.bstart; renderBendWindow(); };
+  $('bendBody').onchange = e => {
+    const inp = e.target.closest('input[data-bend-i]'); if (!inp) return;
+    const bi = +inp.dataset.bendI, off = +inp.dataset.byte;
+    let v = parseInt(inp.value, 10); if (isNaN(v)) v = 0; v = Math.max(0, Math.min(255, v));
+    view.bend[256 + bi * 2 + off] = v;
+    const tr = inp.closest('tr');
+    tr.querySelector('.pairhex').textContent = hex2(view.bend[256 + bi * 2]) + ' ' + hex2(view.bend[256 + bi * 2 + 1]);
+    setDirty(true);
+  };
+  renderBendWindow();
+}
+
+function renderBendWindow(){
+  const {bstart, bcount, bend} = view;
+  const end = Math.min(16384, bstart + bcount);
+  $('bInfo').textContent = `entries ${bstart}..${end - 1} of 16383`;
+  $('bendBody').innerHTML = '';
+  const rows = [];
+  for (let i = bstart; i < end; i++){
+    const b0 = bend[256 + i * 2], b1 = bend[256 + i * 2 + 1];
+    rows.push(`<tr><td class="idx">${i}</td>
+      <td><input type="number" min="0" max="255" value="${b0}" data-bend-i="${i}" data-byte="0"></td>
+      <td><input type="number" min="0" max="255" value="${b1}" data-bend-i="${i}" data-byte="1"></td>
+      <td class="mono pairhex">${hex2(b0)} ${hex2(b1)}</td></tr>`);
+  }
+  $('bendBody').innerHTML = rows.join('');
+}
+
+/* ---------------- tone bank (MIDI) view ---------------- */
+const FM_CORE_B_HEUR = new Set([0x78,0x7a,0x7b,0x7c,0x7d]);
+function sbDecodeFmHeader(b0,b1){
+  const mode = b1 & 7, bit3 = (b1 >> 3) & 1;
+  const nops = mode < 2 ? 2 : 4;
+  const base = 2 + 10 * nops;
+  const env = bit3 === 1;
+  return {h0_class: b0 >> 3, h0_bits: b0 & 3, mode, bit3, algorithm: bit3*8 + mode,
+          ops: nops, base_len: base, record_len: base + (env ? 16 : 0), env_inline: env};
+}
+function sbDecodeOp(b){
+  return [(b[0]>>3)&1,(b[0]>>2)&1,(b[0]>>1)&1,b[0]&1,
+    (b[2]&0xf0)?(((b[2]>>3)&0x1e)|((b[5]>>3)&1)):0,
+    (b[1]&0x0f)?(((2*b[1])&0x1e)|((b[5]>>2)&1)):0,
+    (b[0]&0xf0)?(((b[0]>>3)&0x1e)|((b[5]>>1)&1)):0,
+    (b[1]&0xf0)?(((b[1]>>3)&0x1e)|(b[5]&1)):0,
+    b[2]&0x0f, b[3]>>2, b[3]&3,
+    (b[4]>>5)&3,(b[4]>>4)&1,(b[4]>>1)&3,b[4]&1,
+    b[9]>>4,b[9]&0x0f,b[6]>>3,b[6]&7,(b[7]>>2)&7,
+    ((b[7]<<8)&0x300)|b[8]];
+}
+function sbDecodePcm(b){
+  const h0=b[0]||0, h1=b[1]||0;
+  const f5=h1>>6,f1=(h1>>5)&1,f2=(h1>>4)&1,f4=(h1>>3)&1,f9=(h1>>2)&1,f6=h1&3;
+  const sub=((b[8]||0)<<9)|((b[9]||0)<<1);
+  const w10=(((b[10]||0)<<8)|(b[11]||0))&0x7fff;
+  const w12=(((b[12]||0)<<8)|(b[13]||0))&0x7fff;
+  const fmt=f2===0?'adpcm4':(f5===0?'pcm16':'special');
+  const shift=f4?2:1;
+  const ext10=((w10<<shift)+1)>>1, ext12=((w12<<shift)+1)>>1;
+  return {h0_class:h0>>3,h0_bits:h0&7,f5,f1,f2,f4,f9,f6,fmt,shift,ext10,ext12,
+          bounds:(sub<=0x13fff && sub+ext10<=0x13fff && sub+ext12<=0x13fff),sub,w10,w12};
+}
+function sbRecBytes(rec){
+  const ed = view.edits.get(rec.k);
+  return ed ? ed.slice() : rec.raw_bytes.slice();
+}
+function sbEnsureBytes(rec){
+  let b = view.edits.get(rec.k);
+  if (!b){ b = rec.raw_bytes.slice(); view.edits.set(rec.k, b); }
+  return b;
+}
+
+async function reloadSoundbank(keepBuild){
+  const data = await api('/api/soundbank');
+  const prev = (view && view.kind === 'tonebank') ? view : null;
+  view = {kind:'tonebank', data, edits:new Map(), expanded:null,
+          filter: prev ? prev.filter : {format:'all', core:'all', prog:'all', k:''},
+          buildResult: keepBuild && prev ? prev.buildResult : null,
+          midis: prev ? prev.midis : [], progNames: prev ? prev.progNames : {},
+          renderSecs: prev ? prev.renderSecs : 2};
+  renderToneBankHeader(data);
+  renderToneBankView();
+  renderTabs();
+}
+
+async function openToneBank(){
+  if (dirty && !confirm('Discard unsaved changes to ' + activeName + '?')) return;
+  activeName = '__tonebank__'; setDirty(false); view = null;
+  setMsg('Loading sound bank…', 'warn');
+  $('saveBtn').disabled = true; $('restoreBtn').disabled = true;
+  const dl = $('dlBtn'); dl.style.pointerEvents = 'none'; dl.style.opacity = '.45'; dl.href = '#';
+  try{
+    const [data, files, tsum] = await Promise.all([
+      api('/api/soundbank'), api('/api/files'), api('/api/blob?name=table.bin')
+    ]);
+    const progNames = {};
+    (tsum.programs || []).forEach(p => { progNames[p.prog] = p.name; });
+    view = {kind:'tonebank', data, edits:new Map(), expanded:null,
+            filter:{format:'all', core:'all', prog:'all', k:''}, buildResult:null,
+            midis:(files || []).filter(f => f.type === 'SMF').map(f => f.name), progNames, renderSecs:2};
+    renderToneBankHeader(data);
+    renderToneBankView();
+    renderTabs();
+    setMsg(`Tone bank: ${data.record_count} records (${data.core_counts.A} FM / ${data.core_counts.B} PCM), active bank ${data.bank_source} · sha256 ${data.bank_sha256.slice(0,16)}…`, 'ok');
+  }catch(e){ setMsg('Sound bank load failed: ' + e.message, 'err'); }
+}
+
+function renderToneBankHeader(data){
+  const st = data.state || {}, eng = st.custom_engine || {}, tmpl = st.template || {};
+  const ver = tmpl.verified === true ? 'verified vs root M7_EmuHw.dll @0x20f0e0' : ('root DLL check: ' + tmpl.verified);
+  $('blobHeader').innerHTML = `
+    <div class="row" style="align-items:center;justify-content:space-between">
+      <div><span style="font-size:15px;font-weight:600">Tone bank (built-in 64 KiB)</span>
+        <span class="pill" style="margin-left:8px">${data.bank_source === 'custom' ? 'custom bank' : 'original bank'}</span>
+        <span class="pill">${data.record_count} K records · ${data.core_counts.A} FM / ${data.core_counts.B} PCM</span>
+        ${data.modified ? '<span class="pill" style="color:var(--warn);border-color:var(--warn)">modified vs original</span>' : '<span class="pill" style="color:var(--accent2);border-color:#245c33">matches original</span>'}
+      </div>
+      <div class="muted mono" style="font-size:11px">bank sha256 ${esc(data.bank_sha256)}</div>
+    </div>
+    <div class="muted" style="margin-top:6px;font-size:11px">
+      original sha256 ${esc(data.original_sha256)} · template <code>${esc(tmpl.source_path || '')}@${esc(tmpl.source_offset || '')}</code> (${esc(ver)}) ·
+      custom engine: ${eng.built ? 'built · Hw sha256 ' + esc(String(eng.hw_sha256).slice(0,16)) + '…' : 'not built'}
+    </div>`;
+}
+
+function renderToneBankView(){
+  const data = view.data, st = data.state || {}, sr = data.sample_regions_summary || {}, hk = data.high_k_info || {};
+  const c = sr.control_0x0000_0x07ff || {}, tr = sr.tone_records_0x0800_0x26ff || {}, sm = sr.sample_data_0x2700_0xffff || {};
+  const eng = st.custom_engine || {};
+  const progKeys = Object.keys(view.progNames).sort((a,b)=>+a-+b);
+  const progOpts = progKeys.map(p => `<option value="${p}">${p}: ${esc(view.progNames[p])}</option>`).join('');
+  const midiOpts = view.midis.map(f => `<option value="${esc(f)}">${esc(f)}</option>`).join('');
+  const br = view.buildResult;
+  const buildHtml = br
+    ? `<div style="margin-top:6px;font-size:12px">build ok · <code>${esc(br.engine_dir_rel)}</code> · bank ${esc(br.bank_source)} (${esc(String(br.bank_sha256).slice(0,16))}…) ·
+       Hw sha256 <span class="mono">${esc(br.hw_sha256)}</span> ${br.hw_matches_original ? '<span class="pill" style="color:var(--accent2)">matches original DLL</span>' : '<span class="pill" style="color:var(--warn)">custom bank patched</span>'} ·
+       Smw7 sha256 <span class="mono">${esc(br.smw7_sha256)}</span> ${br.smw7_matches_original ? '(matches original)' : ''}</div>`
+    : (eng.built
+       ? `<div style="margin-top:6px;font-size:12px">custom engine built · <code>${esc(eng.dir_rel)}</code> · Hw sha256 <span class="mono">${esc(eng.hw_sha256)}</span> ${eng.hw && eng.hw.matches_original ? '(matches original DLL)' : '(patched bank)'} ·
+          Smw7 sha256 <span class="mono">${esc(eng.smw7_sha256)}</span></div>`
+       : '<div style="margin-top:6px" class="muted">custom engine not built yet</div>');
+  $('view').innerHTML = `
+    <div class="panel">
+      <h3>Custom bank / custom engine</h3>
+      <div class="row">
+        <button id="sbSaveBtn" class="primary">Save custom bank</button>
+        <button id="sbRestoreBtn">Restore original (delete custom)</button>
+        <button id="sbBuildBtn">Build custom Hw engine</button>
+        <span class="muted" style="font-size:12px">pending edits: ${view.edits.size} · custom bank: ${st.custom_exists ? 'present' : 'none'} · custom engine: ${eng.built ? 'built' : 'not built'}</span>
+      </div>
+      <div id="sbBuildResult">${buildHtml}</div>
+    </div>
+    <div class="panel">
+      <h3>Scope</h3>
+      <div style="font-size:12px">Custom bank applies to <b>ma7player MIDI playback</b> via the built custom engine (<code>ma7/gui/cache/custom_engine</code>). MMF files upload their own FM/PCM voices and samples into runtime high-K tone RAM (K 0x10000..0x13FFF), which is unaffected by built-in bank edits. Records below are the ${data.record_count} unique K values referenced by <code>table.bin</code>+<code>drum.bin</code> (${data.core_counts.A} core A FM / ${data.core_counts.B} core B PCM).</div>
+    </div>
+    <div class="panel">
+      <h3>Sample-data / control-table summary</h3>
+      <div class="stats">
+        <span>control 0x0000..0x07ff: <b>${c.u16_count}</b> BE u16, min ${c.u16_min}, max ${c.u16_max}</span>
+        <span>tone records 0x0800..0x26ff: <b>${tr.record_count}</b> (${tr.core_a_fm} FM / ${tr.core_b_pcm} PCM), K ${tr.k_min}..${tr.k_max}</span>
+        <span>sample data 0x2700..0xffff: <b>${sm.referenced_bytes_in_bank}</b> B referenced, ${sm.nonzero_bytes_in_region} nonzero B</span>
+        <span>core B subK range: <b>${sm.subK_min}</b>..<b>${sm.subK_max_end}</b>; formats ${esc(JSON.stringify(sm.core_b_format_counts || {}))}</span>
+      </div>
+      <div class="muted" style="font-size:11px;margin-top:4px">referenced ranges: ${(sm.referenced_ranges || []).map(r => `<span class="pill">${r.start}–${r.end} (${r.size} B)</span>`).join('') || 'none'}
+        · spacings: ${esc(JSON.stringify(tr.record_spacings || {}))}</div>
+      <div class="muted" style="font-size:11px;margin-top:4px">high-K runtime tone RAM: K ${esc(hk.k_min)}..${esc(hk.k_max)} (${hk.size} B @ <code>${esc(hk.ram_va)}</code>, ${hk.writable_in_custom_bank ? 'in bank' : 'not part of the 64 KiB bank'}) — ${esc(hk.note)}</div>
+    </div>
+    <div class="panel">
+      <h3>Test render with custom engine</h3>
+      <div class="row">
+        <div class="ctl" style="min-width:220px"><label>MIDI sample (ma7/samples)</label><select id="sbMidiSel">${midiOpts}</select></div>
+        <div class="ctl"><label>Seconds</label><input type="number" id="sbSecs" min="0.5" max="10" step="0.5" value="${view.renderSecs || 2}"></div>
+        <button id="sbTestBtn">Render with custom engine</button>
+      </div>
+      <div class="stats" style="margin-top:6px"><span id="sbRenderStatus" class="muted">Requires custom engine built. Calls /api/render?engine=custom (MA7_ENGINE_DIR=cache/custom_engine).</span></div>
+      <audio id="sbAudio" controls style="width:100%;margin-top:6px"></audio>
+    </div>
+    <div class="panel">
+      <h3>Tone records (192 K) — filter &amp; expand to edit</h3>
+      <div class="row">
+        <div class="ctl"><label>Format</label><select id="sbFmt"><option value="all">all</option><option value="coreA_fm">coreA_fm</option><option value="coreB_pcm">coreB_pcm</option></select></div>
+        <div class="ctl"><label>Core</label><select id="sbCore"><option value="all">all</option><option value="A">A (FM)</option><option value="B">B (PCM)</option></select></div>
+        <div class="ctl" style="min-width:200px"><label>Program</label><select id="sbProg"><option value="all">all programs</option>${progOpts}</select></div>
+        <div class="ctl"><label>K filter (hex/dec)</label><input type="text" id="sbKf" placeholder="e.g. 0x83c" style="width:110px"></div>
+        <span id="sbListInfo" class="muted" style="font-size:12px"></span>
+      </div>
+      <div class="table-wrap" style="max-height:560px;margin-top:8px"><table>
+        <thead><tr><th>K</th><th>core / format</th><th>programs / usage</th><th>decoded summary</th><th>status</th><th>edit</th></tr></thead>
+        <tbody id="sbList"></tbody>
+      </table></div>
+    </div>`;
+  $('sbFmt').value = view.filter.format;
+  $('sbCore').value = view.filter.core;
+  $('sbProg').value = view.filter.prog;
+  $('sbKf').value = view.filter.k;
+  $('sbFmt').onchange = e => { view.filter.format = e.target.value; renderToneRecordList(); };
+  $('sbCore').onchange = e => { view.filter.core = e.target.value; renderToneRecordList(); };
+  $('sbProg').onchange = e => { view.filter.prog = e.target.value; renderToneRecordList(); };
+  $('sbKf').oninput = e => { view.filter.k = e.target.value; renderToneRecordList(); };
+  $('sbSaveBtn').onclick = saveSoundbank;
+  $('sbRestoreBtn').onclick = restoreSoundbank;
+  $('sbBuildBtn').onclick = buildSoundbankEngine;
+  $('sbTestBtn').onclick = testRenderCustom;
+  $('sbList').onclick = sbListClick;
+  $('sbList').onchange = sbListChange;
+  renderToneRecordList();
+}
+
+function sbFilteredRecords(){
+  const f = view.filter;
+  return view.data.records.filter(r => {
+    if (f.format !== 'all' && r.format !== f.format) return false;
+    if (f.core !== 'all' && r.core !== f.core) return false;
+    if (f.prog !== 'all' && !r.programs.includes(+f.prog)) return false;
+    if (f.k){
+      const s = String(f.k).trim().toLowerCase();
+      if (s){
+        const ok = s.startsWith('0x') ? r.k_hex.includes(s.slice(2)) : (r.k.toString().includes(s) || r.k_hex.includes(s));
+        if (!ok) return false;
+      }
+    }
+    return true;
+  });
+}
+
+function sbRecSummary(rec){
+  const b = sbRecBytes(rec);
+  if (rec.core === 'A'){
+    const h = sbDecodeFmHeader(b[0] || 0, b[1] || 0);
+    return `FM algo ${h.algorithm} mode ${h.mode} ${h.ops}-op · len ${h.record_len} B${h.env_inline ? ' · inline env @+' + h.base_len : ' · no inline env'}`;
+  }
+  const d = sbDecodePcm(b);
+  return `PCM ${d.fmt} · subK 0x${d.sub.toString(16)} · w10 ${d.w10} w12 ${d.w12} · len 39 B${rec.overlaps_next ? ' · overlaps +' + rec.safe_len : ''}`;
+}
+
+function sbRawGrid(rec, bytes){
+  let html = `<h4>Raw record bytes — editable semantic range (${bytes.length} B at K 0x${rec.k.toString(16)})</h4><div class="rawgrid">`;
+  for (let i = 0; i < bytes.length; i++){
+    const ov = rec.overlaps_next && i >= rec.safe_len;
+    html += `<label class="rawbyte ${ov ? 'ov' : ''}" title="+${i} (0x${i.toString(16)})${ov ? ' — shared with next K record' : ''}"><span>+${i}</span><input type="number" min="0" max="255" value="${bytes[i] || 0}" data-sb="byte" data-k="${rec.k}" data-off="${i}"></label>`;
+  }
+  html += '</div>';
+  return html;
+}
+
+function sbRenderFmDetail(rec, bytes){
+  const h = sbDecodeFmHeader(bytes[0] || 0, bytes[1] || 0);
+  let opRows = '';
+  for (let i = 0; i < h.ops; i++){
+    const o = 2 + 10 * i, blk = [];
+    for (let j = 0; j < 10; j++) blk.push(bytes[o + j] || 0);
+    const op = sbDecodeOp(blk);
+    opRows += `<tr><td>op${i}</td><td class="mono">+${o}</td><td class="mono">${blk.map(hex2).join(' ')}</td><td class="mono">${op.join(' ')}</td></tr>`;
+  }
+  let envHtml;
+  if (h.env_inline){
+    const eo = h.base_len, e = [];
+    for (let j = 0; j < 16; j++) e.push(bytes[eo + j] || 0);
+    const w13 = [2,4,6,8,10].map(x => ((e[x] << 8) | e[x+1]) & 0x1fff);
+    envHtml = `<div class="muted" style="font-size:11px">envelope @+${eo}: raw <span class="mono">${e.map(hex2).join(' ')}</span> · e0&amp;0x1f=${e[0]&0x1f} · e1 hi5=${e[1]>>5} b4=${(e[1]>>4)&1} b3=${(e[1]>>3)&1} lo3=${e[1]&7} · words13=[${w13.join(', ')}] · flags ${[12,13,14,15].map(i => 'b'+i+'='+((e[i]>>7)?1:0)+'/'+(e[i]&0x1f)).join(' ')}</div>`;
+  } else {
+    envHtml = `<div class="muted" style="font-size:11px">No inline envelope (header[1] bit3=0 → 42-byte record); Hw parser's envelope read at K+base_len overlaps the next record (M4 §1.3 caveat).</div>`;
+  }
+  return `<div class="tone-detail">
+    <div class="row" style="align-items:flex-end">
+      <div class="ctl"><label>h0 byte (class ${h.h0_class}, bits ${h.h0_bits})</label><input type="number" min="0" max="255" value="${bytes[0] || 0}" data-sb="h0" data-k="${rec.k}"></div>
+      <div class="ctl"><label>h1 byte (mode ${h.mode}, bit3 ${h.bit3})</label><input type="number" min="0" max="255" value="${bytes[1] || 0}" data-sb="h1" data-k="${rec.k}"></div>
+      <div class="pill">algorithm <b>${h.algorithm}</b></div>
+      <div class="pill">op count <b>${h.ops}</b></div>
+      <div class="pill">semantic len <b>${h.record_len}</b> B</div>
+      <div class="pill">${h.env_inline ? 'inline envelope @+' + h.base_len : 'no inline envelope'}</div>
+    </div>
+    <h4>Operator blocks (10 bytes each; decoded list = op+0..op+20 per Hw 0x10002A34)</h4>
+    <table class="optable"><thead><tr><th>op</th><th>offset</th><th>raw b0..b9</th><th>decoded op+0..op+20</th></tr></thead><tbody>${opRows}</tbody></table>
+    <h4>Envelope</h4>${envHtml}
+    ${sbRawGrid(rec, bytes)}
+    <div style="margin-top:6px"><button class="small" data-act="revert" data-k="${rec.k}">Revert record</button> <button class="small" data-act="close" data-k="${rec.k}">Close</button></div>
+  </div>`;
+}
+
+function sbRenderPcmDetail(rec, bytes){
+  const d = sbDecodePcm(bytes);
+  const b = [];
+  for (let i = 0; i < 39; i++) b.push(bytes[i] || 0);
+  const env = `env4=${((b[7]>>1)&1)|((b[2]>>3)&0x1e)} env5=${(b[7]&1)|((b[3]>>3)&0x1e)} env3=${((b[7]>>2)&1)|((2*b[3])&0x1e)} env2=${((b[7]>>3)&1)|((b[4]>>3)&0x1e)} env16=${b[4]&0xf} env17=${b[5]>>2} env11=${b[5]&3} env20=${(b[6]>>5)&3} env21=${(b[6]>>4)&1} env18=${(b[6]>>1)&3} env19=${b[6]&1}`;
+  const five13 = [16,18,20,22,24].map(o => ((b[o] << 8) | b[o+1]) & 0x1fff);
+  return `<div class="tone-detail">
+    <div class="row" style="align-items:flex-end">
+      <div class="ctl"><label>sample_ptr_k (subK, even)</label><input type="number" min="0" max="81918" step="2" value="${d.sub}" data-sb="subk" data-k="${rec.k}"></div>
+      <div class="ctl"><label>w10 (bytes 10..11, BE 15-bit)</label><input type="number" min="0" max="32767" value="${d.w10}" data-sb="w10" data-k="${rec.k}"></div>
+      <div class="ctl"><label>w12 (bytes 12..13, BE 15-bit)</label><input type="number" min="0" max="32767" value="${d.w12}" data-sb="w12" data-k="${rec.k}"></div>
+      <div class="ctl"><label>sample format (temp+2 / f5)</label><select data-sb="fmt" data-k="${rec.k}">
+        <option value="adpcm4" ${d.fmt === 'adpcm4' ? 'selected' : ''}>ADPCM4 (temp+2=0)</option>
+        <option value="pcm16" ${d.fmt === 'pcm16' ? 'selected' : ''}>16-bit PCM (temp+2=1, f5=0)</option>
+        <option value="special" ${d.fmt === 'special' ? 'selected' : ''}>special generator</option>
+      </select></div>
+      <div class="pill">shift <b>${d.shift}</b></div>
+      <div class="pill">extent w10 <b>${d.ext10}</b> / w12 <b>${d.ext12}</b></div>
+      <div class="pill" style="color:${d.bounds ? 'var(--accent2)' : 'var(--red)'}">bounds ${d.bounds ? 'ok' : 'FAIL'}</div>
+    </div>
+    <div class="muted" style="font-size:11px;margin-top:4px">header h0=0x${hex2(b[0])} class=${d.h0_class} bits=${d.h0_bits} · h1=0x${hex2(b[1])} f5=${d.f5} f1=${d.f1} f2=${d.f2} f4=${d.f4} f9=${d.f9} f6=${d.f6} · v2 f7=${(b[2]>>3)&1} f36=${(b[2]>>2)&1} f8=${(b[2]>>1)&1} f10=${b[2]&1}</div>
+    <div class="muted" style="font-size:11px">subK=0x${d.sub.toString(16)} (${d.sub}) · w10=${d.w10} w12=${d.w12} · format=${d.fmt} · end_w10=0x${(d.sub+d.ext10).toString(16)} end_w12=0x${(d.sub+d.ext12).toString(16)}</div>
+    <div class="muted" style="font-size:11px">envelope: ${env}</div>
+    <div class="muted" style="font-size:11px">five13=[${five13.join(', ')}] · v14&amp;0x1f=${b[14]&0x1f} · v15 hi3=${b[15]>>5} b4=${(b[15]>>4)&1} b3=${(b[15]>>3)&1} lo3=${b[15]&7}</div>
+    ${rec.overlaps_next ? `<div class="pending" style="font-size:11px">Overlap note: semantic read is 39 bytes but next K is +${rec.next_k_distance} bytes; bytes beyond +${rec.safe_len} are shared with the next record (highlighted orange).</div>` : ''}
+    ${sbRawGrid(rec, bytes)}
+    <div style="margin-top:6px"><button class="small" data-act="revert" data-k="${rec.k}">Revert record</button> <button class="small" data-act="close" data-k="${rec.k}">Close</button></div>
+  </div>`;
+}
+
+function renderToneRecordList(){
+  const list = sbFilteredRecords();
+  const info = $('sbListInfo');
+  if (info) info.textContent = `${list.length} / ${view.data.records.length} records · ${view.edits.size} pending edit(s)`;
+  const body = $('sbList');
+  if (!body) return;
+  let html = '';
+  for (const rec of list){
+    const bytes = sbRecBytes(rec);
+    const edited = view.edits.has(rec.k);
+    const fmtCls = rec.core === 'A' ? 'role tag-fm' : 'role tag-pcm';
+    const usageBits = [];
+    if (rec.programs.length) usageBits.push(`progs ${rec.programs.slice(0,8).join(',')}${rec.programs.length > 8 ? '…' : ''}`);
+    if (rec.drum_notes.length) usageBits.push(`drums ${rec.drum_notes.slice(0,8).join(',')}${rec.drum_notes.length > 8 ? '…' : ''}`);
+    if (!usageBits.length) usageBits.push('—');
+    html += `<tr data-k="${rec.k}">
+      <td class="mono"><b>0x${rec.k.toString(16)}</b></td>
+      <td><span class="${fmtCls}">${esc(rec.format)}</span> <span class="muted">core ${rec.core}</span></td>
+      <td style="font-size:11px">${esc(usageBits.join(' · '))}<br><span class="muted">notes: ${rec.notes.length}${rec.zones.length ? ' · zones ' + rec.zones.length : ''}</span></td>
+      <td style="font-size:11px">${esc(sbRecSummary(rec))}</td>
+      <td>${edited ? '<span class="pending">edited</span>' : '<span class="muted">clean</span>'}</td>
+      <td><button class="small" data-act="toggle" data-k="${rec.k}">${view.expanded === rec.k ? 'Close' : 'Edit'}</button></td>
+    </tr>`;
+    if (view.expanded === rec.k){
+      const detail = rec.core === 'A' ? sbRenderFmDetail(rec, bytes) : sbRenderPcmDetail(rec, bytes);
+      html += `<tr><td colspan="6" style="padding:0">${detail}</td></tr>`;
+    }
+  }
+  body.innerHTML = html || '<tr><td colspan="6" class="muted">No tone records match the filter.</td></tr>';
+}
+
+function sbListClick(e){
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const k = +btn.dataset.k, act = btn.dataset.act;
+  if (act === 'toggle'){ view.expanded = (view.expanded === k ? null : k); renderToneRecordList(); }
+  else if (act === 'close'){ view.expanded = null; renderToneRecordList(); }
+  else if (act === 'revert'){
+    view.edits.delete(k);
+    setDirty(view.edits.size > 0);
+    renderToneRecordList();
+    setMsg(view.edits.size ? `${view.edits.size} record(s) pending` : 'No pending record edits', 'ok');
+  }
+}
+
+function sbListChange(e){
+  const el = e.target.closest('[data-k][data-sb]');
+  if (!el) return;
+  const k = +el.dataset.k;
+  const rec = view.data.records.find(r => r.k === k);
+  if (!rec) return;
+  const b = sbEnsureBytes(rec);
+  const act = el.dataset.sb;
+  let v = parseInt(el.value, 10); if (isNaN(v)) v = 0;
+  if (act === 'byte'){ const off = +el.dataset.off; if (off < b.length) b[off] = Math.max(0, Math.min(255, v)); }
+  else if (act === 'h0'){ b[0] = Math.max(0, Math.min(255, v)); }
+  else if (act === 'h1'){ b[1] = Math.max(0, Math.min(255, v)); }
+  else if (act === 'subk'){ v = Math.max(0, Math.min(0x13ffe, v)) & ~1; b[8] = (v >> 9) & 0xff; b[9] = (v >> 1) & 0xff; }
+  else if (act === 'w10'){ v = Math.max(0, Math.min(0x7fff, v)); b[10] = (v >> 8) & 0x7f; b[11] = v & 0xff; }
+  else if (act === 'w12'){ v = Math.max(0, Math.min(0x7fff, v)); b[12] = (v >> 8) & 0x7f; b[13] = v & 0xff; }
+  else if (act === 'fmt'){
+    let h1 = b[1] || 0;
+    if (el.value === 'adpcm4') h1 &= ~0x10;
+    else if (el.value === 'pcm16') h1 = (h1 & ~0xc0) | 0x10;
+    else h1 = h1 | 0xd0;
+    b[1] = h1 & 0xff;
+  }
+  view.edits.set(k, b);
+  setDirty(true);
+  renderToneRecordList();
+  setMsg(`${view.edits.size} record(s) pending — Save custom bank to apply`, 'warn');
+}
+
+async function saveSoundbank(){
+  if (!view || view.kind !== 'tonebank') return;
+  if (!view.edits.size){ setMsg('No record edits to save. Expand a record and edit its bytes/fields first.', 'warn'); return; }
+  const records = [];
+  view.edits.forEach((b, k) => records.push({k, bytes_hex: bytesToHex(b)}));
+  $('sbSaveBtn').disabled = true;
+  setMsg('Saving custom bank…', 'warn');
+  try{
+    const res = await api('/api/soundbank/save', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({records})});
+    setDirty(false);
+    await reloadSoundbank(false);
+    setMsg(`Saved custom bank (${res.size} B, sha256 ${String(res.bank_sha256).slice(0,16)}…) · ${res.applied.length} record edit(s)`, 'ok');
+  }catch(e){ setMsg('Save custom bank failed: ' + e.message, 'err'); if ($('sbSaveBtn')) $('sbSaveBtn').disabled = false; }
+}
+
+async function restoreSoundbank(){
+  if (!confirm('Restore original tone bank (delete custom bank and custom engine)?')) return;
+  setMsg('Restoring original tone bank…', 'warn');
+  try{
+    const res = await api('/api/soundbank/restore', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+    setDirty(false);
+    await reloadSoundbank(false);
+    setMsg('Restored original tone bank' + (res.removed_bank ? ' · custom bank deleted' : '') + (res.removed_engine ? ' · custom engine removed' : ''), 'ok');
+  }catch(e){ setMsg('Restore failed: ' + e.message, 'err'); }
+}
+
+async function buildSoundbankEngine(){
+  $('sbBuildBtn').disabled = true;
+  setMsg('Building custom Hw/Smw7 engine (assembling recompiled sections)…', 'warn');
+  try{
+    const res = await api('/api/soundbank/build', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+    if (view && view.kind === 'tonebank') view.buildResult = res;
+    await reloadSoundbank(true);
+    setMsg(`Built custom engine: Hw ${res.hw_sha256.slice(0,16)}… ${res.hw_matches_original ? '(matches original)' : '(custom bank)'} · Smw7 ${res.smw7_sha256.slice(0,16)}…`, 'ok');
+  }catch(e){
+    setMsg('Build failed: ' + e.message, 'err');
+    if ($('sbBuildBtn')) $('sbBuildBtn').disabled = false;
+  }
+}
+
+async function testRenderCustom(){
+  const sel = $('sbMidiSel');
+  if (!sel || !sel.value){ setMsg('No MIDI sample available for test render', 'err'); return; }
+  const secs = $('sbSecs').value || '2';
+  view.renderSecs = secs;
+  setMsg('Rendering ' + sel.value + ' with custom engine…', 'warn');
+  $('sbRenderStatus').textContent = 'rendering…';
+  try{
+    const res = await api('/api/render?file=' + encodeURIComponent(sel.value) + '&secs=' + encodeURIComponent(secs) + '&rate=48000&engine=custom');
+    $('sbAudio').src = res.wav + '?t=' + Date.now();
+    $('sbRenderStatus').textContent = `ok · engine=${res.engine} · bank ${String(res.custom_bank_sha256 || '').slice(0,12)}… · hw ${String(res.custom_engine_hw_sha256 || '').slice(0,12)}… · peak=${res.peak} rms=${res.rms} frames=${res.frames}`;
+    setMsg('Custom-engine render ok: ' + sel.value, 'ok');
+  }catch(e){ $('sbRenderStatus').textContent = 'error: ' + e.message; setMsg('Custom render failed: ' + e.message, 'err'); }
+}
+
+/* ---------------- save / restore ---------------- */
+function buildSavePayload(){
+  if (!view) throw new Error('no blob loaded');
+  if (view.kind === 'pairs') return {name: view.name, pairs: view.pairs.map(p => [p.reg, p.val])};
+  if (view.kind === 'voice_table') return {name: 'table.bin', prog: view.prog, rows: view.rows.map(r => r.bytes)};
+  if (view.kind === 'drum_table') return {name: 'drum.bin', rows: view.rows.map(r => r.bytes)};
+  if (view.kind === 'cctab') return {name: 'cctab.bin', cc7: view.cc7, cc10: view.cc10, bend_hex: bytesToHex(view.bend)};
+  throw new Error('unsupported view kind');
+}
+
+$('saveBtn').onclick = async () => {
+  if (!view) return;
+  let payload;
+  try{ payload = buildSavePayload(); }catch(e){ setMsg(e.message, 'err'); return; }
+  if (view.kind === 'pairs' && view.pairs.length !== view.specCount){
+    setMsg(`Cannot save: ${view.name} must have exactly ${view.specCount} pairs (currently ${view.pairs.length}). Add/remove pairs to match.`, 'err');
+    return;
+  }
+  $('saveBtn').disabled = true;
+  setMsg('Saving ' + view.name + '…', 'warn');
+  try{
+    const res = await api('/api/blob/save', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+    setDirty(false);
+    await loadBlobList();
+    renderHeader({name: res.name, kind: res.kind, size: res.size, expected_size: res.expected_size, state: res});
+    setMsg(`Saved ${res.name} (${res.size} B, sha256 ${String(res.sha256).slice(0,16)}…)${res.backup_created ? ' · original backed up' : ''}`, 'ok');
+    renderTabs();
+  }catch(e){ setMsg('Save failed: ' + e.message, 'err'); }
+  finally{ $('saveBtn').disabled = false; }
+};
+
+$('restoreBtn').onclick = async () => {
+  if (!activeName) return;
+  if (!confirm('Restore original ' + activeName + ' from backup? Unsaved edits will be lost.')) return;
+  setMsg('Restoring ' + activeName + '…', 'warn');
+  try{
+    const res = await api('/api/blob/restore', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name: activeName})});
+    setDirty(false);
+    await loadBlobList();
+    await openBlob(activeName);
+    setMsg(`Restored ${activeName} (sha256 ${String(res.sha256).slice(0,16)}…)`, 'ok');
+  }catch(e){ setMsg('Restore failed: ' + e.message, 'err'); }
+};
+
+window.addEventListener('beforeunload', e => { if (dirty){ e.preventDefault(); e.returnValue = ''; } });
+
+(async function init(){
+  await loadBlobList();
+  if (BLOBS.length) await openBlob(BLOBS[0].name);
+})();
+</script>
+</body>
+</html>

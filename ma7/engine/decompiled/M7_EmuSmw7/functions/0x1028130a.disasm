@@ -1,0 +1,17 @@
+// IDA decompiler failure fallback: capstone x86 disassembly
+// name: ?_CreateFrameInfo@@YAPAUFrameInfo@@PAU1@PAX@Z
+// address: 0x1028130a
+// end: 0x10281332
+
+1028130a  8b442408                 mov eax, dword ptr [esp + 8]
+1028130e  56                       push esi
+1028130f  8b742408                 mov esi, dword ptr [esp + 8]
+10281313  8906                     mov dword ptr [esi], eax
+10281315  e83c390000               call 0x10284c56
+1028131a  8b8088000000             mov eax, dword ptr [eax + 0x88]
+10281320  894604                   mov dword ptr [esi + 4], eax
+10281323  e82e390000               call 0x10284c56
+10281328  89b088000000             mov dword ptr [eax + 0x88], esi
+1028132e  8bc6                     mov eax, esi
+10281330  5e                       pop esi
+10281331  c3                       ret 

@@ -1,0 +1,29 @@
+// IDA decompiler failure fallback: capstone x86 disassembly
+// name: sub_101715D0
+// address: 0x101715d0
+// end: 0x1017160e
+
+101715d0  8b442404                 mov eax, dword ptr [esp + 4]
+101715d4  85c0                     test eax, eax
+101715d6  7506                     jne 0x101715de
+101715d8  b8feffffff               mov eax, 0xfffffffe
+101715dd  c3                       ret 
+101715de  56                       push esi
+101715df  8b7004                   mov esi, dword ptr [eax + 4]
+101715e2  85f6                     test esi, esi
+101715e4  7507                     jne 0x101715ed
+101715e6  b8feffffff               mov eax, 0xfffffffe
+101715eb  5e                       pop esi
+101715ec  c3                       ret 
+101715ed  803e01                   cmp byte ptr [esi], 1
+101715f0  7407                     je 0x101715f9
+101715f2  b8ffffffff               mov eax, 0xffffffff
+101715f7  5e                       pop esi
+101715f8  c3                       ret 
+101715f9  0fb64602                 movzx eax, byte ptr [esi + 2]
+101715fd  8d0480                   lea eax, [eax + eax*4]
+10171600  ff14858c4a7810           call dword ptr [eax*4 + 0x10784a8c]
+10171607  c60600                   mov byte ptr [esi], 0
+1017160a  33c0                     xor eax, eax
+1017160c  5e                       pop esi
+1017160d  c3                       ret 

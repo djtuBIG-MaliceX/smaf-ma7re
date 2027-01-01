@@ -1,0 +1,56 @@
+// IDA Pro 9.5 Hex-Rays decompilation (idalib)
+// name: ?CallCatchBlock@@YAPAXPAUEHExceptionRecord@@PAUEHRegistrationNode@@PAU_CONTEXT@@PBU_s_FuncInfo@@PAXHK@Z
+// address: 0x10284512
+// end: 0x102846d6
+// pseudocode: provider-specific Hex-Rays C (not original source)
+
+void *__cdecl CallCatchBlock(
+EHExceptionRecord *a1,
+EHRegistrationNode *a2,
+_CONTEXT *a3,
+const _s_FuncInfo *a4,
+void *a5,
+unsigned int a6)
+{
+void *v6; // ecx
+void *v7; // ebx
+unsigned int magicNumber; // eax
+_BYTE v10[8]; // [esp+Ch] [ebp-50h] BYREF
+int v11; // [esp+14h] [ebp-48h]
+int v12; // [esp+18h] [ebp-44h]
+int v13; // [esp+1Ch] [ebp-40h]
+struct FrameInfo *FrameInfo; // [esp+20h] [ebp-3Ch]
+__ehstate_t state; // [esp+24h] [ebp-38h]
+void *v16; // [esp+3Ch] [ebp-20h]
+CPPEH_RECORD ms_exc; // [esp+44h] [ebp-18h]
+
+v7 = v6; /*0x1028451e*/
+v16 = v6; /*0x10284526*/
+v11 = 0; /*0x10284529*/
+state = a2[-1].state; /*0x10284530*/
+FrameInfo = _CreateFrameInfo(a1: (struct FrameInfo *)v10, a2: a1->params.pExceptionObject); /*0x10284541*/
+v13 = *(_DWORD *)(_getptd() + 124); /*0x1028454c*/
+v12 = *(_DWORD *)(_getptd() + 128); /*0x1028455a*/
+*(_DWORD *)(_getptd() + 124) = a1; /*0x10284562*/
+*(_DWORD *)(_getptd() + 128) = a3; /*0x1028456d*/
+ms_exc.registration.TryLevel = 1; /*0x10284577*/
+v16 = _CallCatchBlock2(a1: a2, a2: a4, a3: v7, a4: (int)a5, a5: a6); /*0x10284591*/
+ms_exc.registration.TryLevel = 0xFFFFFFFF; /*0x1028464c*/
+a2[-1].state = state; /*0x1028466a*/
+_FindAndUnlinkFrame(a1: FrameInfo); /*0x10284670*/
+*(_DWORD *)(_getptd() + 124) = v13; /*0x1028467e*/
+*(_DWORD *)(_getptd() + 128) = v12; /*0x10284689*/
+if ( a1->ExceptionCode == -529697949 && a1->NumberParameters == 3 ) /*0x1028469b*/
+{
+magicNumber = a1->params.magicNumber; /*0x1028469d*/
+if ( (magicNumber == 429065504 || magicNumber == 429065505) /*0x102846c5*/
+&& v11 == 0
+&& v16 != nullptr
+&& IsExceptionObjectToBeDestroyed(a1: a1->params.pExceptionObject) != 0 )
+{
+_abnormal_termination(); /*0x102846c7*/
+__DestructExceptionObject((int)a1); /*0x102846ce*/
+}
+}
+return v16; /*0x10284658*/
+}

@@ -1,0 +1,13 @@
+// IDA decompiler failure fallback: capstone x86 disassembly
+// name: ?FrameUnwindFilter@@YAHPAU_EXCEPTION_POINTERS@@@Z
+// address: 0x1003aac8
+// end: 0x1003aae6
+
+1003aac8  8b00                     mov eax, dword ptr [eax]
+1003aaca  813863736de0             cmp dword ptr [eax], 0xe06d7363
+1003aad0  7403                     je 0x1003aad5
+1003aad2  33c0                     xor eax, eax
+1003aad4  c3                       ret 
+1003aad5  e882080000               call 0x1003b35c
+1003aada  83a08400000000           and dword ptr [eax + 0x84], 0
+1003aae1  e94c0b0000               jmp 0x1003b632

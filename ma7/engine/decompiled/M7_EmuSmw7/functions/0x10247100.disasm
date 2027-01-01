@@ -1,0 +1,29 @@
+// IDA decompiler failure fallback: capstone x86 disassembly
+// name: sub_10247100
+// address: 0x10247100
+// end: 0x1024713e
+
+10247100  8b442404                 mov eax, dword ptr [esp + 4]
+10247104  85c0                     test eax, eax
+10247106  7506                     jne 0x1024710e
+10247108  b8feffffff               mov eax, 0xfffffffe
+1024710d  c3                       ret 
+1024710e  56                       push esi
+1024710f  8b7004                   mov esi, dword ptr [eax + 4]
+10247112  85f6                     test esi, esi
+10247114  7507                     jne 0x1024711d
+10247116  b8feffffff               mov eax, 0xfffffffe
+1024711b  5e                       pop esi
+1024711c  c3                       ret 
+1024711d  803e01                   cmp byte ptr [esi], 1
+10247120  7407                     je 0x10247129
+10247122  b8ffffffff               mov eax, 0xffffffff
+10247127  5e                       pop esi
+10247128  c3                       ret 
+10247129  0fb64602                 movzx eax, byte ptr [esi + 2]
+1024712d  8d0480                   lea eax, [eax + eax*4]
+10247130  ff148534507910           call dword ptr [eax*4 + 0x10795034]
+10247137  c60600                   mov byte ptr [esi], 0
+1024713a  33c0                     xor eax, eax
+1024713c  5e                       pop esi
+1024713d  c3                       ret 

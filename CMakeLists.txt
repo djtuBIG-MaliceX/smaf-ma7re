@@ -83,3 +83,15 @@ foreach(_target IN LISTS MA7_TARGETS)
                 "$<TARGET_FILE_DIR:${_target}>/${_data}")
     endforeach()
 endforeach()
+
+# Optional: rebuild the recompiled replacement engine DLLs from the reconstructed assembly
+# sources under ma7/engine/recompiled (requires Python 3 and GNU binutils as/objcopy).
+# Output: <build>/recompiled_engine/M7_EmuSmw7.dll + M7_EmuHw.dll (never tracked).
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_FOUND)
+    add_custom_target(recomp_engine
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/ma7/tools/build_recomp.py"
+                --out "${CMAKE_BINARY_DIR}/recompiled_engine"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        COMMENT "Recompiling M7_EmuSmw7.dll and M7_EmuHw.dll from reconstructed assembly sources")
+endif()

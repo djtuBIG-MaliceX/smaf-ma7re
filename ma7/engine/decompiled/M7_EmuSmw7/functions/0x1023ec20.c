@@ -1,0 +1,78 @@
+// IDA Pro 9.5 Hex-Rays decompilation (idalib)
+// name: sub_1023EC20
+// address: 0x1023ec20
+// end: 0x1023ed5a
+// pseudocode: provider-specific Hex-Rays C (not original source)
+
+unsigned int __usercall sub_1023EC20@<eax>(int a1@<eax>, _BYTE *a2, unsigned int a3)
+{
+int v4; // ebp
+_BYTE *v5; // eax
+int v7; // edi
+_BYTE *v8; // esi
+unsigned __int16 v9; // cx
+int v10; // ecx
+unsigned __int16 v11; // dx
+int v12; // edx
+unsigned int v13; // ecx
+unsigned __int8 v14; // [esp+Bh] [ebp-5h] BYREF
+int v15; // [esp+Ch] [ebp-4h] BYREF
+
+v4 = 0; /*0x1023ec27*/
+if ( a1 > 0 && a1 < 8 ) /*0x1023ec30*/
+return 0; /*0x1023ec30*/
+v5 = sub_10027610(a1: a2, a2: 1296911684, a3: &v15); /*0x1023ec40*/
+if ( v5 == nullptr ) /*0x1023ec4a*/
+return 0; /*0x1023ec53*/
+v7 = v15; /*0x1023ec57*/
+if ( a1 > 0 && a1 - 8 < v15 ) /*0x1023ec62*/
+return 0; /*0x1023ec6c*/
+v8 = nullptr; /*0x1023ec6d*/
+if ( v15 < 8 ) /*0x1023ec73*/
+{
+LABEL_20:
+if ( sub_10222A70(a1: dword_10A909D0, a2: a3, a3: 32, a4: nullptr) >= 0 ) /*0x1023ed27*/
+v4 |= 0x10u; /*0x1023ed29*/
+if ( v8 != nullptr && sub_101010F0(a1: v8, a2: &v14) >= 0 ) /*0x1023ed41*/
+return v4 & 0xFFFFFFFB; /*0x1023ed4f*/
+}
+else
+{
+while ( 1 ) /*0x1023ec86*/
+{
+HIBYTE(v9) = *v5; /*0x1023ec86*/
+LOBYTE(v9) = v5[1]; /*0x1023ec8c*/
+v10 = (unsigned __int8)v5[3] | (((unsigned __int8)v5[2] | (v9 << 8)) << 8); /*0x1023ec9b*/
+HIBYTE(v11) = v5[4]; /*0x1023ec9f*/
+LOBYTE(v11) = v5[5]; /*0x1023eca2*/
+v12 = ((unsigned __int8)v5[7] | (((unsigned __int8)v5[6] | (v11 << 8)) << 8)) + 8; /*0x1023ecb3*/
+if ( v12 < 8 || v12 > v7 ) /*0x1023ecc1*/
+break; /*0x1023ecc1*/
+if ( v10 == 1129206857 ) /*0x1023eccd*/
+{
+v8 = v5; /*0x1023ecfc*/
+}
+else if ( v10 == 1196708352 ) /*0x1023ecd5*/
+{
+v4 |= 4u; /*0x1023ecf7*/
+}
+else
+{
+v13 = v10 & 0xFFFFFF00; /*0x1023ecd7*/
+if ( v13 == 1096045056 ) /*0x1023ece3*/
+{
+v4 |= 2u; /*0x1023ecf2*/
+}
+else if ( v13 == 1297371648 ) /*0x1023eceb*/
+{
+v4 |= 1u; /*0x1023eced*/
+}
+}
+v7 -= v12; /*0x1023ecfe*/
+v5 += v12; /*0x1023ed00*/
+if ( v7 < 8 ) /*0x1023ed05*/
+goto LABEL_20; /*0x1023ed05*/
+}
+}
+return 0; /*0x1023ec4c*/
+}

@@ -1,0 +1,55 @@
+// IDA decompiler failure fallback: capstone x86 disassembly
+// name: __mbschr
+// address: 0x1028286e
+// end: 0x102828e9
+
+1028286e  55                       push ebp
+1028286f  8bec                     mov ebp, esp
+10282871  e8e0230000               call 0x10284c56
+10282876  8b4060                   mov eax, dword ptr [eax + 0x60]
+10282879  3b05c88aab10             cmp eax, dword ptr [0x10ab8ac8]
+1028287f  7405                     je 0x10282886
+10282881  e843040000               call 0x10282cc9
+10282886  83780800                 cmp dword ptr [eax + 8], 0
+1028288a  7506                     jne 0x10282892
+1028288c  5d                       pop ebp
+1028288d  e98e4d0000               jmp 0x10287620
+10282892  8b4d08                   mov ecx, dword ptr [ebp + 8]
+10282895  53                       push ebx
+10282896  56                       push esi
+10282897  eb2f                     jmp 0x102828c8
+10282899  0fb6f2                   movzx esi, dl
+1028289c  f644061d04               test byte ptr [esi + eax + 0x1d], 4
+102828a1  741c                     je 0x102828bf
+102828a3  41                       inc ecx
+102828a4  8a19                     mov bl, byte ptr [ecx]
+102828a6  84db                     test bl, bl
+102828a8  743b                     je 0x102828e5
+102828aa  0fb7d2                   movzx edx, dx
+102828ad  0fb6f3                   movzx esi, bl
+102828b0  c1e208                   shl edx, 8
+102828b3  0bd6                     or edx, esi
+102828b5  39550c                   cmp dword ptr [ebp + 0xc], edx
+102828b8  750d                     jne 0x102828c7
+102828ba  8d41ff                   lea eax, [ecx - 1]
+102828bd  eb22                     jmp 0x102828e1
+102828bf  0fb7f2                   movzx esi, dx
+102828c2  39750c                   cmp dword ptr [ebp + 0xc], esi
+102828c5  740a                     je 0x102828d1
+102828c7  41                       inc ecx
+102828c8  660fb611                 movzx dx, byte ptr [ecx]
+102828cc  6685d2                   test dx, dx
+102828cf  75c8                     jne 0x10282899
+102828d1  8b450c                   mov eax, dword ptr [ebp + 0xc]
+102828d4  0fb7d2                   movzx edx, dx
+102828d7  2bc2                     sub eax, edx
+102828d9  f7d8                     neg eax
+102828db  1bc0                     sbb eax, eax
+102828dd  f7d0                     not eax
+102828df  23c1                     and eax, ecx
+102828e1  5e                       pop esi
+102828e2  5b                       pop ebx
+102828e3  5d                       pop ebp
+102828e4  c3                       ret 
+102828e5  33c0                     xor eax, eax
+102828e7  ebf8                     jmp 0x102828e1

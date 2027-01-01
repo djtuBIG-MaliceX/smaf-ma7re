@@ -1,0 +1,7 @@
+// IDA decompiler failure fallback: capstone x86 disassembly
+// name: _strchr
+// address: 0x100427a0
+// end: 0x100427a6
+
+100427a0  33c0                     xor eax, eax
+100427a2  8a442408                 mov al, byte ptr [esp + 8]

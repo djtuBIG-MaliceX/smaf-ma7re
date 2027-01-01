@@ -1,0 +1,29 @@
+// IDA decompiler failure fallback: capstone x86 disassembly
+// name: sub_100A3260
+// address: 0x100a3260
+// end: 0x100a329e
+
+100a3260  8b442404                 mov eax, dword ptr [esp + 4]
+100a3264  85c0                     test eax, eax
+100a3266  7506                     jne 0x100a326e
+100a3268  b8feffffff               mov eax, 0xfffffffe
+100a326d  c3                       ret 
+100a326e  56                       push esi
+100a326f  8b7004                   mov esi, dword ptr [eax + 4]
+100a3272  85f6                     test esi, esi
+100a3274  7507                     jne 0x100a327d
+100a3276  b8feffffff               mov eax, 0xfffffffe
+100a327b  5e                       pop esi
+100a327c  c3                       ret 
+100a327d  803e01                   cmp byte ptr [esi], 1
+100a3280  7407                     je 0x100a3289
+100a3282  b8ffffffff               mov eax, 0xffffffff
+100a3287  5e                       pop esi
+100a3288  c3                       ret 
+100a3289  0fb64602                 movzx eax, byte ptr [esi + 2]
+100a328d  8d0480                   lea eax, [eax + eax*4]
+100a3290  ff1485dc447710           call dword ptr [eax*4 + 0x107744dc]
+100a3297  c60600                   mov byte ptr [esi], 0
+100a329a  33c0                     xor eax, eax
+100a329c  5e                       pop esi
+100a329d  c3                       ret 

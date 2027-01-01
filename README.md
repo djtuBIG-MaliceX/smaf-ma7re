@@ -1,50 +1,77 @@
 # MA7 / SMAF engine - reverse-engineered harnesses
 
-Yamaha MA7 SMAF playback and live-MIDI prototype built on the Yamaha ATS 2005 emulation DLLs (`M7_EmuSmw7.dll` + `M7_EmuHw.dll`).
+Yamaha MA7 SMAF playback and live-MIDI prototype for the Yamaha ATS 2005 engine (`M7_EmuSmw7.dll` + `M7_EmuHw.dll`). The original proprietary Yamaha DLLs are required **only** for the original-engine hook path (default harness runs and fixed-address hooks against the proprietary binaries) and A/B comparison; the recompiled replacement DLLs under `ma7/engine/recompiled/` are self-contained and build/run without any Yamaha files.
+
 Deep technical notes, register/stream decode, evidence and frontend plan: `ma7/FINDINGS.md`. Contributor/agent guide: `AGENTS.md`.
 
 ## Layout
 
 ```
-M7_EmuSmw7.dll          Yamaha ATS engine, 32-bit x86 (8,200,192 B, 2005-12-26)   NOT in git - see hashes below
-M7_EmuHw.dll            Yamaha emulated hardware layer, 32-bit x86 (2,260,992 B)   NOT in git - see hashes below
+M7_EmuSmw7.dll          Original Yamaha ATS engine (8,200,192 B, 2005-12-26)  NOT in git - only for original-engine hooks/A-B
+M7_EmuHw.dll            Original Yamaha emulated hardware layer (2,260,992 B)  NOT in git - only for original-engine hooks/A-B
 CMakeLists.txt          root CMake build (outputs x86 .exe files into ma7/prototype/)
 README.md               this file
 AGENTS.md               project / agent guide
 .gitignore
-ma7/
-  FINDINGS.md           full reverse-engineering write-up + frontend plan
-  prototype/            C harness sources + data blobs + miditest.py (.exe / Linux build outputs are not tracked)
-                        ma7_win32.h (portable Win32/path helpers), ma7_linux_pe.c (native 32-bit PE loader + Win32 shims)
-  gui/                  serve.py (HTTP bridge) + static/index.html (web GUI)
+  ma7/
+   FINDINGS.md           full reverse-engineering write-up + frontend plan
+   prototype/            C harness sources + data blobs + miditest.py (.exe / Linux build outputs are not tracked)
+                         ma7_win32.h (portable Win32/path helpers), ma7_linux_pe.c (native 32-bit PE loader + Win32 shims)
+  gui/                  serve.py (HTTP bridge), blobedit.py (data blobs), soundbank.py (tone bank/custom engine),
+                         static/index.html (web GUI), static/editor.html (blob/tone-bank editor)
+  engine/               full engine decompilation + buildable recompiled DLL sources (README.md inside)
+    decompiled/         IDA Pro 9.5 Hex-Rays pseudocode for every procedure (Hw 631 / Smw7 7,413; 16 .disasm fallbacks)
+    recompiled/         manifest + exact GAS assembly (`sections/text.s`) + data blobs for both DLLs
+  tools/                build_recomp.py, equiv_engines.py, soundbank_inspect.py, IDA decompile/reassemble pipeline scripts
   samples/              small test .mid/.mmf files
-.work/                  untracked working area (RE captures, probe binaries, caches, downloads)
+.work/                  untracked working area (RE captures, probe binaries, ledgers, caches, downloads)
 ```
 
 ## Excluded Yamaha files (not in git)
 
-The two Yamaha engine DLLs are proprietary and are **not committed**. Put them in this folder (repo root) next to `README.md`; the harnesses load them from there. Obtain them from a Yamaha ATS-MA7-SMAF install.
+The two original Yamaha engine DLLs are proprietary and are **not committed**. **They are only required for the original-engine hook path and A/B checks — not for the recompiled replacement DLLs.**
 
-| File | Size (bytes) | SHA-256 |
+| Use | Needs original Yamaha DLLs? |
+|---|---|
+| Default harness runs against the original engine (original-engine hook path) | **Yes** — both DLLs in repo root / engine dir |
+| Recompiled engine (`MA7_ENGINE_DIR=<dir>` from `build_recomp.py`) | **No** — self-contained DLLs built from tracked sources |
+| A/B comparison (`equiv_engines.py`) | **Yes** — original side only; candidate side is the recompiled engine |
+| GUI blob editor, tone-bank editor, custom-engine build/render | **No** — uses tracked blobs and tracked recompiled sources; root `M7_EmuHw.dll` template cross-check is optional |
+
+### Original-engine hook path (Yamaha files required)
+
+The harnesses reach engine internals through fixed-address hooks/offsets (Smw7 singleton `0x10799e40`, Hw slot table `+0x2d8..+0x2f4` including `Hw_WriteReg` at `+0x2f0`, variant-0 `port4_write` RVA `0x24610`, Hw X-dispatcher RVA `0x7348`, plus helpers such as `ma7/prototype/hw_stereo.h`). When running against the original proprietary DLLs, put both files in the repo root next to `README.md` (or in an engine dir passed via `MA7_ENGINE_DIR` / `render.exe`'s trailing `dir`). Obtain them from a Yamaha ATS-MA7-SMAF install.
+
+For this original-engine path, both files are needed together: `M7_EmuSmw7.dll` dynamically loads `M7_EmuHw.dll` during `Mapi_EmuInitialize` (missing Hw returns -3; missing Smw7 fails with `load M7_EmuSmw7.dll failed`). No other Yamaha files are needed.
+
+### Recompiled engine (no Yamaha files required)
+
+The recompiled DLLs do **not** require any Yamaha files to build or run. `ma7/engine/recompiled/` contains the complete PE manifests, assembly (`sections/*.s`) and data sections (`sections/*.bin`); `ma7/tools/build_recomp.py` (or CMake target `recomp_engine`) assembles them into a self-contained `M7_EmuSmw7.dll` + `M7_EmuHw.dll` directory. Point the harnesses at that directory with `MA7_ENGINE_DIR=<dir>`; the original DLLs may be completely absent. The recompiled DLLs preserve the original fixed layout, so the same harness hooks work unchanged.
+
+| File | Size (bytes) | Original SHA-256 |
 |---|---|---|
 | `M7_EmuSmw7.dll` | 8,200,192 | `9e032c141a3dc281d96578f1a065640cc8b7f669fc52553140215f40f5745df4` |
 | `M7_EmuHw.dll` | 2,260,992 | `d1aec3bbc9bbb0ec78982ea7ea4ed8682f9a99de9eb7d48e5a1dc7ca47820165` |
 
-Verify:
+If you have the original files, verify them with:
 
 ```
 sha256sum M7_EmuSmw7.dll M7_EmuHw.dll
 ```
 
-Both are required: `M7_EmuSmw7.dll` dynamically loads `M7_EmuHw.dll` during `Mapi_EmuInitialize` (missing Hw returns -3). No other Yamaha files are needed.
+### What uses the original DLLs
 
-## Engine loading (repo root by default)
+- **Original-engine hook path**: default harness runs load the root Yamaha DLLs and exercise the fixed-address hooks/offsets listed above.
+- **A/B equivalence oracle**: `ma7/tools/equiv_engines.py --new-dir <recompiled-engine>` renders with the original engine directory and the candidate engine directory and compares WAV PCM byte-for-byte. The original side requires the Yamaha DLLs; the candidate side does not.
+- **Optional template cross-check**: `ma7/gui/soundbank.py` always reads its 64 KiB tone-bank template from tracked `ma7/engine/recompiled/M7_EmuHw/sections/data.bin @0x110E0`; if a root `M7_EmuHw.dll` is present it additionally verifies that template matches the original DLL at file offset `0x20F0E0`. Without the root DLL this check reports `verified: null` and the editor still works.
 
-Each harness calls `ma7_set_engine_dir()` (shared helper in `ma7/prototype/ma7_win32.h`) at startup: it walks up from the executable's own folder until it finds `M7_EmuSmw7.dll`, changes to that directory and loads the engine. From `ma7/prototype/` this resolves to this repo root. On Linux the engine DLLs are mapped into the native 32-bit process by the PE loader in `ma7/prototype/ma7_linux_pe.c` (no Wine needed).
+## Engine loading (original root DLLs or recompiled engine dir)
 
-`render.exe` accepts an optional trailing `dir` argument to override the engine directory (e.g. another install).
+Each harness calls `ma7_set_engine_dir()` (shared helper in `ma7/prototype/ma7_win32.h`) at startup: **by default** it walks up from the executable's own folder until it finds `M7_EmuSmw7.dll`, changes to that directory and loads the engine. From `ma7/prototype/` this resolves to this repo root, i.e. the **original-engine hook path** that needs the proprietary Yamaha DLLs. On Linux the engine DLLs are mapped into the native 32-bit process by the PE loader in `ma7/prototype/ma7_linux_pe.c` (no Wine needed).
 
-Requirements: Windows x86 (32-bit executables run on x64 via WOW64) or Linux x86 (32-bit ELF via `gcc -m32`, gcc-multilib), plus Python 3 for the GUI server and `miditest.py` (stdlib only). Rebuilding requires CMake and a 32-bit x86 compiler (MSYS2 mingw32 gcc, 32-bit MSVC, or Linux `gcc -m32`). **64-bit builds are not supported** - the Yamaha engine DLLs are 32-bit x86 PE images and cannot be loaded by a 64-bit executable.
+Set the `MA7_ENGINE_DIR` environment variable to load `M7_EmuSmw7.dll` + `M7_EmuHw.dll` from another folder. Use it either for another copy of the original engine (with the Yamaha files) or for the **recompiled replacement engine** built by `ma7/tools/build_recomp.py` (no Yamaha files needed in that folder or repo root). `render.exe` also accepts an optional trailing `dir` argument. An invalid `MA7_ENGINE_DIR` fails cleanly instead of silently falling back to the root DLLs.
+
+Requirements: Windows x86 (32-bit executables run on x64 via WOW64) or Linux x86 (32-bit ELF via `gcc -m32`, gcc-multilib), plus Python 3 for the GUI server and `miditest.py` (stdlib only). Rebuilding requires CMake and a 32-bit x86 compiler (MSYS2 mingw32 gcc, 32-bit MSVC, or Linux `gcc -m32`). **64-bit builds are not supported** - both the original and recompiled engine DLLs are 32-bit x86 PE images and cannot be loaded by a 64-bit executable.
 
 On Linux x86, `ma7/prototype/ma7_linux_pe.c` maps the same Windows PE DLLs into the 32-bit process, applies base relocations and resolves their Win32 imports against built-in shims. Offline rendering (`ma7player` mode 0, `render`, `cbprobe`), live-note demos (`live4`, `livectl`, `ma7live --selftest`), the blob generators (`gen_table`, `gen_cc`) and the GUI (`serve.py`) all run natively without Wine. Windows-only: `ma7live` realtime WinMM MIDI/waveOut/keyboard mode, `ma7player` mode 1 (DirectSound) and `--play` (WinMM `PlaySound`). Running the prebuilt Linux binaries needs the 32-bit x86 glibc runtime (e.g. `libc6:i386` on Debian/Ubuntu; `gcc-multilib` additionally for building), and Python 3 for the GUI server.
 
@@ -132,8 +159,10 @@ Open http://127.0.0.1:8765/ .
 - Controls: Start at (s), Render length (s, 0 = auto), Transpose, Volume, Sample rate, **Render & load**; transport (Play/Pause, Stop); scrub bar.
 - Panels: Instruments & Channels (GM program name, note count/range, CC7 volume, CC10 pan, reverb, active highlight), Keyboard Preview (keys sounding at the playhead), Piano Roll (playhead), Tracks & Programs, Notes table. SMF metadata is parsed in Python (`serve.py`); MMF shows chunk/title metadata + engine-rendered audio (no note-level MMF parser yet).
 - **Play live-injection demo** button runs `live4.exe` and plays its WAV.
-- Rendering calls `ma7player.exe`; results are cached in `ma7\gui\cache\` (generated at runtime, git-ignored) keyed by file mtime + parameters.
-- HTTP API: `/api/files`, `/api/info?file=`, `/api/render?file=&secs=&transpose=&volume=&seek=&rate=`, `/api/live`, `/wav/<name>`.
+- **Blob / sound-bank editor** at `http://127.0.0.1:8765/editor` (sidebar link "Sound bank / Blob editor"): tabs for `setup.bin` (19,992 Hw register writes with decoded latch/map-write roles, filter/paging/inline edit/insert/delete), `startblob.bin` (170 latch/data pairs for map 0x31..0x38 timing block), `table.bin` (program selector + 128×11 decoded voice blocks: core/K/pitch/velocity/F/routing/trigger; K `((r1&3)<<15)|((r2&0x7f)<<8)|((r3&0x7f)<<1)`, pitch `((r4&0x3f)<<7)|r5`, F `((r7>>3)&7)<<10 | ((r7&7)<<7) | (r8&0x7f)`), `drum.bin` (GM ch9 map), `cctab.bin` (CC7/CC10/bend tables). Save is validated/atomic with original backups under `ma7\gui\cache\blob_originals\`; Restore reverts. Scope notes: table/drum/cctab feed `ma7live` direct injection; setup/startblob replay to Hw registers.
+- **Tone bank (MIDI)** tab in the same editor: browses/edits the engine's built-in 64 KiB tone bank (192 K records referenced by `table.bin`+`drum.bin`: 130 core-A FM records with 42 B/58 B inline-envelope rule, 62 core-B PCM/ADPCM records; `ma7\gui\soundbank.py`). **Save custom bank** writes `ma7\gui\cache\custom_soundbank_64k.bin`; **Build custom Hw engine** patches a temporary copy of the tracked recompiled sources and runs `ma7\tools\build_recomp.py --src-root ... --no-verify` into `ma7\gui\cache\custom_engine\`; the tab can test-render a sample MIDI with `engine=custom` (`/api/render?...&engine=custom`). Building requires Python 3 + GNU `as`/`objcopy` (MSYS2 mingw32 fallback on Windows; ~3 s). MMF files upload their own embedded FM/PCM voices into runtime high-K tone RAM (K 0x10000..0x13FFF, read-only here; details `ma7/FINDINGS.md` §8).
+- Rendering calls `ma7player.exe`; results are cached in `ma7\gui\cache\` (generated at runtime, git-ignored) keyed by file mtime + parameters (+ engine mode/custom bank/Hw hashes for `engine=custom`).
+- HTTP API: `/api/files`, `/api/info?file=`, `/api/render?file=&secs=&transpose=&volume=&seek=&rate=&engine=original|custom`, `/api/live`, `/wav/<name>`; blob editor: `/api/blobs`, `/api/blob?name=`, `/api/blob/download?name=`, `POST /api/blob/save`, `POST /api/blob/restore`; tone bank: `GET /api/soundbank`, `POST /api/soundbank/save`, `POST /api/soundbank/restore`, `POST /api/soundbank/build`.
 
 ## 4. Scripted live demo - `ma7\prototype\live4.exe`
 
@@ -182,7 +211,7 @@ Run while `ma7live.exe` is running. Opens WinMM MIDI out device 2 and sends a fi
 | File | Size | Used by | Content / regenerate |
 |---|---|---|---|
 | `setup.bin` | 39,984 B | `ma7live`, `live4`, `livectl` | 19,992 Hw register writes replayed after engine init (from captured engine Load/Open/Standby traffic) |
-| `startblob.bin` | 680 B | `ma7live`, `live4`, `livectl` | 340 writes - port-4/port-3 start block (voice setup register map 0x31..0x38) |
+| `startblob.bin` | 680 B | `ma7live`, `live4`, `livectl` | 340 writes = 170 register-map latch/data pairs for map 0x31..0x38 (voice setup/timing block) |
 | `table.bin` | 180,224 B | `ma7live`, `live4` | 128 programs × 128 notes × 11 bytes voice parameters → `gen_table.exe` |
 | `drum.bin` | 1,408 B | `ma7live` | 128 notes × 11 bytes GM channel-9 drum voice parameters (notes 35..81) → `gen_table.exe drum.bin 0 0 0 127 9` |
 | `cctab.bin` | 33,024 B | `ma7live`, `livectl` | CC7→vol (128), CC10→pan (128), bend14→(b0,b1) (16,384×2) → `gen_cc.exe` |
@@ -217,11 +246,55 @@ The CMakeLists defaults the Visual Studio generator to the `Win32` platform when
 
 Build outputs: `ma7player.exe`, `ma7live.exe`, `live4.exe`, `livectl.exe`, `cbprobe.exe`, `render.exe`, `gen_table.exe`, `gen_cc.exe` in `ma7\prototype\` on Windows; extensionless `ma7player`, `ma7live`, `live4`, `livectl`, `cbprobe`, `render`, `gen_table`, `gen_cc` in `ma7/prototype/` on Linux (`serve.py` picks the suffix for the host platform). The GitHub Actions workflow `.github/workflows/nightly.yml` builds Windows x86 with MSVC and MinGW32 and Linux x86 with gcc, runs engine-free smoke tests, and updates the `nightly` release on pushes to `main`.
 
-## 8. Known limitations
+## 8. Engine decompilation & recompiled replacement DLLs
+
+Complete sources for both engine DLLs live under `ma7/engine/` (see `ma7/engine/README.md`). **The recompiled DLLs are self-contained and require no Yamaha files to build or run.** The original Yamaha DLLs are only needed for the original-engine hook path (fixed-address hooks against the proprietary binaries) and as the A/B oracle; the recompiled DLLs preserve the same fixed ABI/offsets, so the harness hooks work unchanged against either engine directory.
+
+- `ma7/engine/decompiled/M7_EmuSmw7/` / `M7_EmuHw/` — IDA Pro 9.5 Hex-Rays pseudocode export for every
+  analyzed procedure (`functions/<va>.c` + `decompile-index.json`; 7,413 Smw7 + 631 Hw procedures; the
+  16 Hex-Rays failures have capstone `.disasm` fallbacks). Pathway maps/ledgers are in `.work/ledgers/`
+  (M0–M6), raw RE evidence in `.work/re/`.
+- `ma7/engine/recompiled/` — self-contained buildable source: PE manifest + per-section GNU assembler
+  reconstruction (`sections/text.s`, exact bytes verified when assembled) + data section blobs.
+  `python ma7/tools/build_recomp.py --out build-recomp/engine` (or optional CMake target
+  `cmake --build build-mingw32 --target recomp_engine`) reassembles both DLLs with **no Yamaha DLLs
+  required** and verifies SHA-256 against the recorded 2005 hashes in each `manifest.json` (byte-identical;
+  the original Yamaha DLL files are not needed for this check).
+- A/B verify: `python ma7/tools/equiv_engines.py --new-dir build-recomp/engine` runs `ma7player` under
+  original vs candidate engine on all 8 `.mmf` files in `D:\Downloads` (`103493`, `107831`, `208430`,
+  `208458`, `208459`, `78830`, `94449`, `GI_LY_B2`), `ma7/samples` fixtures and real MIDI files, plus
+  `ma7live --selftest`; WAV PCM is compared byte-for-byte (currently 27/27 cases + live selftest exact).
+  The original Yamaha DLLs are required only on the original side of this check; use the rebuilt engine
+  with the harnesses via `MA7_ENGINE_DIR=<dir>` (no Yamaha files needed on the candidate side).
+
+### Sound-bank data structures & custom MIDI playback
+- `ma7/FINDINGS.md` §8 and `.work/ledgers/M4_soundbank_structures.md` (+ `M4_soundbank_schema.json`) map the
+  built-in Hw tone bank (64 KiB at Hw VA `0x1020F0E0` / file offset `0x20F0E0`, tracked copy in
+  `ma7/engine/recompiled/M7_EmuHw/sections/data.bin` at `0x110E0`), core-A FM records (42 B when header byte1
+  bit3=0; 58 B with 16-byte live envelope when bit3=1), core-B PCM/ADPCM records (`subK=(v8<<9)|(v9<<1)`,
+  `w10/w12` 15-bit BE lengths), and MMF embedded voice uploads into runtime high-K tone RAM
+  (K `0x10000..0x13FFF`, 16 KiB at `0x10222EA0`, port-3 block writes). `table.bin`+`drum.bin` reference
+  192 distinct K (145 melodic + 47 drums; 130 core-A FM + 62 core-B PCM). MTR event grammar for MMF custom
+  voices remains an open RE item (M4 §9).
+- `ma7/tools/soundbank_inspect.py` is the CLI helper: `setup`, `startblob`, `table`, `cctab`, `blob`
+  (extract 64 KiB tone bank), `sample`, `patch-tone` (DLL-copy patch), `mmf` (chunk walker), `port3`
+  (tone-RAM upload encoder). Example: `python ma7/tools/soundbank_inspect.py blob M7_EmuHw.dll --out bank64k.bin`.
+- Customize MIDI playback via the GUI editor "Tone bank (MIDI)" tab (save custom bank → build custom engine →
+  render with `engine=custom` / `MA7_ENGINE_DIR=ma7/gui/cache/custom_engine`) or directly with
+  `build_recomp.py --src-root <patched-src> --no-verify`. The custom engine path is tracked-doc only;
+  generated custom bank/engine files stay under git-ignored `ma7/gui/cache/` and are removed by Restore.
+
+## 9. Known limitations
 
 - MMF note-level metadata is not parsed (engine plays MMF fine; GUI shows chunk/title metadata only).
 - CC10 pan is audible in stereo after the `hw_stereo.h` routing fix (the engine's default direct-route/3D bus channel setup folds output to mono; see FINDINGS §6).
 - Not implemented: aftertouch, portamento, RPN/NRPN, SysEx. GM channel 10 drums use `drum.bin` (engine-probed, program-independent; notes 35..81, silent outside the GM drum range), as per MCP-MA7 playback.
 - Engine allows only one SMF melody slot at a time.
 - Linux x86 build: offline engine paths run natively via `ma7_linux_pe.c`; `ma7live` realtime MIDI/waveOut/keyboard mode, `ma7player` mode 1 (DirectSound) and `--play` are Windows-only.
+- Recompiled DLLs are rebuilt from exact instruction-level assembly + original data sections and need
+  **no original Yamaha DLLs** to build or run; the original Yamaha files are only required for the
+  original-engine hook path and the original side of A/B checks. The Hex-Rays pseudocode is analysis
+  output and not directly compilable C (jump-table asm / CRT / MFC remnants). `MA7_ENGINE_DIR` is
+  honored by `ma7_set_engine_dir()`; runtime blobs stay exe-relative.
 - `ma7live` engine sample rate is fixed at 48 kHz (blobs probed at 48 kHz); MIDI/audio device, buffering and the initial reverb send are runtime CLI options (`--midi-device`, `--no-midi`, `--no-keyboard`, `--buffer-ms`, `--buffers`, `--reverb`). Default reverb send comes from `setup.bin` strip init (0xc4 → 17/31); `--reverb 0` gives a dry mix.
+- Tone-bank editor scope: built-in low-K bank records (`0x800..0x26de`) and raw bytes at those K offsets (plus optional full-bank patch); sample data at `subK` can be edited via `bank_hex`/record bytes, but there is no dedicated waveform/ADPCM preview. Core-B records parse to 39 B while built-in spacings are 14/30/40 B, so bytes beyond `safe_len` overlap the next K record (UI highlights shared bytes). MMF embedded voices (high-K tone RAM) are read-only/not editable in the GUI and exact MTR event grammar is still open. 2-op FM records (mode<2) are untested. Custom engine builds need GNU `as`/`objcopy` and affect `ma7player` MIDI playback only; the 2005 ATS DLL pair is the recompilation target (2007 copies under `.work/dll2007/` are out of scope).
