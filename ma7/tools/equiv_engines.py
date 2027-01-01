@@ -142,8 +142,8 @@ def main():
         stem = hashlib.sha1(inp.encode("utf-8", "replace")).hexdigest()[:10]
         wo = os.path.join(out_dir, stem + "_orig.wav")
         wn = os.path.join(out_dir, stem + "_new.wav")
-        args_o = [inp, wo, str(a.secs), "0", "127", "0", str(a.rate)]
-        args_n = [inp, wn, str(a.secs), "0", "127", "0", str(a.rate)]
+        args_o = [inp, "--out", wo, "--maxsecs", str(a.secs), "--transpose", "0", "--volume", "127", "--mode", "0", "--rate", str(a.rate)]
+        args_n = [inp, "--out", wn, "--maxsecs", str(a.secs), "--transpose", "0", "--volume", "127", "--mode", "0", "--rate", str(a.rate)]
         ro = run_case("orig", PLAYER, args_o, orig_dir)
         rn = run_case("new", PLAYER, args_n, new_dir)
         cmp = compare_wav(wo, wn) if ro["rc"] == 0 and rn["rc"] == 0 else {}

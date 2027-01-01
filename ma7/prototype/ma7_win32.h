@@ -239,6 +239,42 @@ static void ma7_set_engine_dir(void) {
     }
 }
 
+/* Load M7_EmuSmw7.dll and report which engine is actually in use.
+ * Static Windows wrappers and the Linux PE loader print their own exact load lines;
+ * dynamic Windows builds report the resolved DLL path here. */
+static HMODULE ma7_load_engine(void) {
+    HMODULE h = LoadLibraryA("M7_EmuSmw7.dll");
+#if defined(_WIN32) && !defined(MA7_STATIC_ENGINE)
+    if (h) {
+        char path[MAX_PATH];
+        DWORD n = GetModuleFileNameA(h, path, (DWORD)sizeof path);
+        if (n > 0 && n < sizeof path) {
+            char hw[MAX_PATH];
+            hw[0] = 0;
+            const char *a = strrchr(path, '\\');
+            const char *b = strrchr(path, '/');
+            const char *base = a > b ? a + 1 : (b ? b + 1 : path);
+            size_t dirlen = (size_t)(base - path);
+            if (dirlen + strlen("M7_EmuHw.dll") + 1 <= sizeof hw) {
+                memcpy(hw, path, dirlen);
+                strcpy(hw + dirlen, "M7_EmuHw.dll");
+            }
+            if (hw[0] && GetFileAttributesA(hw) != INVALID_FILE_ATTRIBUTES)
+                fprintf(stderr, "[ma7] engine: DYNAMIC engine loaded: M7_EmuSmw7.dll=%s; M7_EmuHw.dll=%s\n", path, hw);
+            else
+                fprintf(stderr, "[ma7] engine: DYNAMIC engine loaded: M7_EmuSmw7.dll=%s (M7_EmuHw.dll from same directory)\n", path);
+        } else {
+            fprintf(stderr, "[ma7] engine: DYNAMIC engine loaded: M7_EmuSmw7.dll (path unavailable)\n");
+        }
+    } else {
+        char cwd[MAX_PATH];
+        if (GetCurrentDirectoryA(MAX_PATH, cwd))
+            fprintf(stderr, "[ma7] engine: failed to load DYNAMIC M7_EmuSmw7.dll (cwd=%s)\n", cwd);
+    }
+#endif
+    return h;
+}
+
 static void ma7_get_full_path(const char *in, char *out, size_t outsz) {
 #ifdef _WIN32
     DWORD n = GetFullPathNameA(in, (DWORD)outsz, out, NULL);

@@ -40,6 +40,7 @@ concurrency:
 
 jobs:
   recompiled-engine:
+    name: Recompiled engine DLLs (static-link input)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -65,6 +66,7 @@ jobs:
           retention-days: 7
 
   windows-x86-msvc:
+    name: Windows x86 MSVC (static)
     needs: recompiled-engine
     runs-on: windows-latest
     timeout-minutes: 45
@@ -170,6 +172,7 @@ jobs:
           retention-days: 7
 
   windows-x86-mingw32:
+    name: Windows x86 MinGW32 (static)
     needs: recompiled-engine
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -244,6 +247,7 @@ jobs:
           retention-days: 7
 
   linux-x86-gcc:
+    name: Linux x86 GCC (static)
     needs: recompiled-engine
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -265,41 +269,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake ninja-build gcc gcc-multilib libc6-dev-i386 binutils file python3
 
-      - name: Configure 32-bit Linux Release build (dynamic)
-        run: cmake -S . -B build-linux-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-m32 -DCMAKE_EXE_LINKER_FLAGS=-m32
-
-      - name: Build 32-bit Linux dynamic players and tools
-        run: cmake --build build-linux-x86 --parallel
-
-      - name: Smoke-test dynamic 32-bit Linux binaries (no engine)
-        run: |
-          set -euo pipefail
-          for exe in ma7player ma7live live4 livectl cbprobe render gen_table gen_cc; do
-            test -x "ma7/prototype/$exe"
-            file "ma7/prototype/$exe" | grep -q "ELF 32-bit"
-          done
-          ./ma7/prototype/ma7player --help | grep -q "Usage:"
-          ./ma7/prototype/ma7live --help >/dev/null
-          set +e
-          out=$(./ma7/prototype/ma7player ma7/samples/minimal.mid no_engine.wav 1 0 127)
-          rc=$?
-          set -e
-          echo "$out"
-          test "$rc" -eq 1
-          echo "$out" | grep -q "load M7_EmuSmw7.dll failed"
-          rm -f no_engine.wav
-
-      - name: Run tests with dynamically loaded recompiled cores (Linux)
-        env:
-          MA7_ENGINE_DIR: ${{ github.workspace }}/recompiled_engine
-        run: |
-          set -euo pipefail
-          python3 ma7/tests/test_engine.py --mode dynamic --engine-dir "$MA7_ENGINE_DIR"
-          rm -rf ma7/gui/cache
-          python3 ma7/tests/test_blob_editor.py
-          python3 ma7/tests/test_soundbank_editor.py
-
-      - name: Configure and build static 32-bit Linux harnesses (linked/embedded recompiled cores)
+      - name: Configure static 32-bit Linux harnesses (linked/embedded recompiled cores)
         run: |
           set -euo pipefail
           cmake -S . -B build-linux-x86-static -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -316,6 +286,7 @@ jobs:
             file "ma7/prototype/$exe" | grep -q "ELF 32-bit"
           done
           ./ma7/prototype/ma7player --help | grep -q "Usage:"
+          ./ma7/prototype/ma7live --help >/dev/null
 
       - name: Run tests with statically built recompiled cores (Linux)
         run: |
@@ -394,7 +365,9 @@ jobs:
           - \`smaf-ma7re-linux-x86.tar.gz\` - 32-bit Linux x86 harnesses with the recompiled MA7 cores built in (no engine DLLs required; native PE loader maps the x86 engine images without Wine), built recompiled DLLs/sources, data blobs, GUI server and sample fixtures
           - \`SHA256SUMS\` - SHA-256 checksums
 
-          Archives contain the harnesses, runtime data blobs (\`setup.bin\`, \`startblob.bin\`, \`table.bin\`, \`drum.bin\`, \`cctab.bin\`), GUI server, sample fixtures, \`miditest.py\`, \`README.md\`/\`LICENSE.md\`/\`AGENTS.md\`/\`ma7/FINDINGS.md\`, recompiled sources/tools/tests, and the built recompiled engine DLLs under \`ma7/engine/recompiled_bin/\`. The static harnesses run out of the box using the recompiled MA7 cores and do **not** require proprietary Yamaha DLLs. They do **not** include the proprietary Yamaha DLLs (\`M7_EmuSmw7.dll\`, \`M7_EmuHw.dll\`) or generated WAV files: to use the original Yamaha engine instead, place those two DLLs in the archive root next to \`README.md\` (the static harnesses detect an external engine directory) or build the dynamic configuration; to load the bundled recompiled DLLs dynamically, set \`MA7_ENGINE_DIR=ma7/engine/recompiled_bin\`. Offline rendering, live-note demos, generators and the GUI work on Windows x86 and Linux x86 without Wine. Python 3 is needed for the GUI server; the Linux archive also needs the 32-bit x86 glibc runtime (e.g. \`libc6:i386\` on Debian/Ubuntu) and GNU \`as\`/\`objcopy\` only if rebuilding the engine/custom sound bank.
+          Archives contain the harnesses, runtime data blobs (\`setup.bin\`, \`startblob.bin\`, \`table.bin\`, \`drum.bin\`, \`cctab.bin\`), GUI server, sample fixtures, \`miditest.py\`, \`README.md\`/\`LICENSE.md\`/\`AGENTS.md\`/\`ma7/FINDINGS.md\`, recompiled sources/tools/tests, and the built recompiled engine DLLs under \`ma7/engine/recompiled_bin/\`. All CI harness builds are static with the recompiled MA7 cores linked/embedded in each executable, so the harnesses run out of the box and do **not** require proprietary Yamaha DLLs.
+          They do **not** include the proprietary Yamaha DLLs (\`M7_EmuSmw7.dll\`, \`M7_EmuHw.dll\`) or generated WAV files. To use the original Yamaha engine instead, just place those two DLLs next to the executables (for example in \`ma7/prototype/\`; the static harnesses also search the archive root). To load the bundled recompiled DLLs dynamically instead of the embedded cores, set \`MA7_ENGINE_DIR=ma7/engine/recompiled_bin\`.
+          Offline rendering, live-note demos, generators and the GUI work on Windows x86 and Linux x86 without Wine. Python 3 is needed for the GUI server; the Linux archive also needs the 32-bit x86 glibc runtime (e.g. \`libc6:i386\` on Debian/Ubuntu) and GNU \`as\`/\`objcopy\` only if rebuilding the engine/custom sound bank.
           EOF
           gh release delete nightly --yes --cleanup-tag >/dev/null 2>&1 || true
           gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/nightly" >/dev/null 2>&1 || true

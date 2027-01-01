@@ -82,7 +82,7 @@ int main(int argc, char **argv) {
     double secs = argc > 6 ? atof(argv[6]) : 5.0;
     int f0c = argc > 7 ? atoi(argv[7]) : 0;
     if (argc > 8) SetCurrentDirectoryA(argv[8]); else ma7_set_engine_dir();
-    HMODULE h = LoadLibraryA("M7_EmuSmw7.dll"); if (!h) { printf("LoadLibrary failed %lu\n", GetLastError()); return 1; }
+    HMODULE h = ma7_load_engine(); if (!h) { printf("LoadLibrary failed %lu\n", GetLastError()); return 1; }
 #define GP(n) GetProcAddress(h, n)
     PFN_EmuInit pEmuInit = (PFN_EmuInit)GP("Mapi_EmuInitialize");
     PFN_Void pInit = (PFN_Void)GP("Mapi_Initialize");

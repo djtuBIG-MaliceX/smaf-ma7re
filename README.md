@@ -39,13 +39,13 @@ The two original Yamaha engine DLLs are proprietary and are **not committed**. *
 | Default harness runs against the original engine (original-engine hook path) | **Yes** — both DLLs in repo root / engine dir |
 | Recompiled cores, **dynamic** (`build_recomp.py` → replacement DLLs, loaded with `MA7_ENGINE_DIR=<dir>`) | **No** — self-contained DLLs built from tracked sources |
 | Recompiled cores, **static** (`cmake -DMA7_STATIC_ENGINE=ON` → linked/embedded into each executable) | **No** — no engine DLL files are needed at runtime |
-| Static executable with an external engine dir (`MA7_ENGINE_DIR=<dir>` or DLLs found in the engine dir) | Only if that dir contains the original Yamaha DLLs; a dynamic recompiled/custom dir also works |
+| Static executable with external DLLs (`MA7_ENGINE_DIR=<dir>` or `M7_EmuSmw7.dll` + `M7_EmuHw.dll` placed next to the executables / in the engine dir) | Only if that dir contains the original Yamaha DLLs; a dynamic recompiled/custom dir also works |
 | A/B comparison (`equiv_engines.py`) | **Yes** — original side only; candidate side is the recompiled engine |
 | GUI blob editor, tone-bank editor, custom-engine build/render | **No** — uses tracked blobs and tracked recompiled sources; root `M7_EmuHw.dll` template cross-check is optional |
 
 ### Original-engine hook path (Yamaha files required)
 
-The harnesses reach engine internals through fixed-address hooks/offsets (Smw7 singleton `0x10799e40`, Hw slot table `+0x2d8..+0x2f4` including `Hw_WriteReg` at `+0x2f0`, variant-0 `port4_write` RVA `0x24610`, Hw X-dispatcher RVA `0x7348`, plus helpers such as `ma7/prototype/hw_stereo.h`). When running against the original proprietary DLLs, put both files in the repo root next to `README.md` (or in an engine dir passed via `MA7_ENGINE_DIR` / `render.exe`'s trailing `dir`). Obtain them from a Yamaha ATS-MA7-SMAF install.
+The harnesses reach engine internals through fixed-address hooks/offsets (Smw7 singleton `0x10799e40`, Hw slot table `+0x2d8..+0x2f4` including `Hw_WriteReg` at `+0x2f0`, variant-0 `port4_write` RVA `0x24610`, Hw X-dispatcher RVA `0x7348`, plus helpers such as `ma7/prototype/hw_stereo.h`). When running against the original proprietary DLLs, put both files next to the executables (e.g. in `ma7/prototype/`), in the repo root next to `README.md`, or in an engine dir passed via `MA7_ENGINE_DIR` / `render.exe`'s trailing `dir`. Obtain them from a Yamaha ATS-MA7-SMAF install.
 
 For this original-engine path, both files are needed together: `M7_EmuSmw7.dll` dynamically loads `M7_EmuHw.dll` during `Mapi_EmuInitialize` (missing Hw returns -3; missing Smw7 fails with `load M7_EmuSmw7.dll failed`). No other Yamaha files are needed.
 
@@ -58,7 +58,8 @@ The recompiled cores do **not** require any Yamaha files to build or run. `ma7/e
   - **Windows**: `ma7/tools/build_static_engine.py` converts the recompiled PE32 images into a COFF object (image sections + relocations + IAT thunks) that is linked directly into each EXE; `ma7/prototype/ma7_static_engine.c` supplies the module/export/import wrappers (the external Windows loader is not used for the cores).
   - **Linux**: the recompiled core images are embedded in each ELF executable (generated `.incbin` blobs) and loaded in-process by the native PE loader/shims in `ma7/prototype/ma7_linux_pe.c`.
 
-Static executables still honor external overrides: if `MA7_ENGINE_DIR` is set, or external `M7_EmuSmw7.dll` / `M7_EmuHw.dll` files are found in the engine directory (for example the original Yamaha DLLs placed in the repo/archive root, a dynamic recompiled dir, or the custom sound-bank engine built by the GUI), they load those DLLs instead of the embedded/linked cores. Without external DLLs they run entirely from the static cores.
+Static executables still honor external overrides: if `MA7_ENGINE_DIR` is set, or external `M7_EmuSmw7.dll` / `M7_EmuHw.dll` files are found next to the executables or in the engine directory (for example the original Yamaha DLLs placed next to the EXEs, a dynamic recompiled dir, or the custom sound-bank engine built by the GUI), they load those DLLs instead of the embedded/linked cores. Without external DLLs they run entirely from the static cores.
+Every harness executable prints a `[ma7] engine:` line on stderr when it loads the engine, showing exactly what is in use: `STATIC EMBEDDED recompiled core ...` (linked/embedded cores), `EXTERNAL DLL loaded: <path> (static build override)` (original/dynamic/custom DLLs loaded by a static EXE), or `DYNAMIC engine loaded: <path>` (default dynamic build).
 
 Building static cores needs Python 3 (and GNU `as`/`objcopy` if `MA7_ENGINE_DLL_DIR` is not pre-populated and CMake has to run `build_recomp.py`). Windows static EXEs are larger (~14 MB each) because the recompiled core images are linked into each executable. Nightly release archives ship statically linked harnesses plus the built recompiled DLLs under `ma7/engine/recompiled_bin/` and the tracked sources/tools.
 
@@ -83,7 +84,7 @@ sha256sum M7_EmuSmw7.dll M7_EmuHw.dll
 
 Each **dynamic** harness calls `ma7_set_engine_dir()` (shared helper in `ma7/prototype/ma7_win32.h`) at startup: **by default** it walks up from the executable's own folder until it finds `M7_EmuSmw7.dll`, changes to that directory and loads the engine. From `ma7/prototype/` this resolves to this repo root, i.e. the **original-engine hook path** when the proprietary Yamaha DLLs are there. Set `MA7_ENGINE_DIR=<dir>` to load `M7_EmuSmw7.dll` + `M7_EmuHw.dll` from another folder (original Yamaha DLLs, dynamic recompiled DLLs, or a custom-bank engine). `render.exe` also accepts an optional trailing `dir` argument. An invalid `MA7_ENGINE_DIR` fails cleanly instead of silently falling back to the root DLLs.
 
-A **static** harness contains the recompiled cores itself and needs no engine DLL files: with no external engine directory it uses the linked/embedded cores; if `MA7_ENGINE_DIR` is set, or external `M7_EmuSmw7.dll` / `M7_EmuHw.dll` files are present in the selected engine directory (e.g. original Yamaha DLLs in the repo/archive root), it loads those DLLs instead.
+A **static** harness contains the recompiled cores itself and needs no engine DLL files: with no external engine directory it uses the linked/embedded cores; if `MA7_ENGINE_DIR` is set, or external `M7_EmuSmw7.dll` / `M7_EmuHw.dll` files are present next to the executables or in the selected engine directory (e.g. original Yamaha DLLs placed next to the EXEs or in the repo/archive root), it loads those DLLs instead. To use original Yamaha DLLs with the static nightly archives, just place `M7_EmuSmw7.dll` + `M7_EmuHw.dll` next to the EXEs (in `ma7/prototype/`); the printout will show `EXTERNAL DLL loaded: ...` with the exact path.
 
 On Linux the engine images are mapped into the native 32-bit process by the PE loader/shims in `ma7/prototype/ma7_linux_pe.c` (no Wine needed), for both dynamic DLLs and embedded static images.
 
@@ -95,33 +96,35 @@ Requirements: Windows x86 (32-bit executables run on x64 via WOW64) or Linux x86
 
 | Engine source | Build harnesses | Run `ma7player` | Run `ma7live` |
 |---|---|---|---|
-| **Original Yamaha DLLs** (original hook path) | Default dynamic CMake build | Put `M7_EmuSmw7.dll` + `M7_EmuHw.dll` in repo root (or set `MA7_ENGINE_DIR=<orig-dir>`), then run `ma7/prototype/ma7player.exe ...` | Same engine placement, then `ma7/prototype/ma7live.exe` (or `--selftest`) |
+| **Original Yamaha DLLs** (original hook path) | Default dynamic CMake build (or static build + DLLs next to EXEs) | Put `M7_EmuSmw7.dll` + `M7_EmuHw.dll` next to the EXEs or in repo root (or set `MA7_ENGINE_DIR=<orig-dir>`), then run `ma7/prototype/ma7player.exe ...` | Same engine placement, then `ma7/prototype/ma7live.exe` (or `--selftest`) |
 | **Recompiled cores, dynamic DLLs** | Default dynamic CMake build (`MA7_STATIC_ENGINE=OFF`) | `python ma7/tools/build_recomp.py --out build-recomp/engine`, then `MA7_ENGINE_DIR=build-recomp/engine ma7/prototype/ma7player.exe ...` | `MA7_ENGINE_DIR=build-recomp/engine ma7/prototype/ma7live.exe --selftest` (or live MIDI mode on Windows) |
 | **Recompiled cores, static** | `cmake -S . -B build-static -DMA7_STATIC_ENGINE=ON` then `cmake --build build-static` | Run `ma7/prototype/ma7player.exe ...` directly — no engine DLLs needed | Run `ma7/prototype/ma7live.exe --selftest`/live mode directly — no engine DLLs needed |
-| **Static harness + external cores** | Static build above | `MA7_ENGINE_DIR=<orig-or-recompiled-or-custom-dir> ma7/prototype/ma7player.exe ...` (or put original DLLs in the engine dir) | Same `MA7_ENGINE_DIR` setup with `ma7/prototype/ma7live.exe` |
+| **Static harness + external cores** | Static build above | Put original DLLs next to the EXEs, or use `MA7_ENGINE_DIR=<orig-or-recompiled-or-custom-dir> ma7/prototype/ma7player.exe ...` | Put original DLLs next to the EXEs, or use the same `MA7_ENGINE_DIR` setup with `ma7/prototype/ma7live.exe` |
 
 Examples (repo root; add `.exe` on Windows):
 
 ```
-# A. Original Yamaha DLLs: place both DLLs in repo root, build default dynamic harnesses
+# A. Original Yamaha DLLs: place both DLLs next to the EXEs or in repo root, build default dynamic harnesses
 cmake -S . -B build && cmake --build build
-ma7/prototype/ma7player ma7/samples/minimal.mid out.wav 5
+ma7/prototype/ma7player ma7/samples/minimal.mid --out out.wav --maxsecs 5
 ma7/prototype/ma7live --selftest
 
 # B. Recompiled dynamic cores (default dynamic build)
 python ma7/tools/build_recomp.py --out build-recomp/engine
-MA7_ENGINE_DIR=$PWD/build-recomp/engine ma7/prototype/ma7player ma7/samples/minimal.mid out.wav 5
+MA7_ENGINE_DIR=$PWD/build-recomp/engine ma7/prototype/ma7player ma7/samples/minimal.mid --out out.wav --maxsecs 5
 MA7_ENGINE_DIR=$PWD/build-recomp/engine ma7/prototype/ma7live --selftest
 
 # C. Recompiled static cores (no engine DLLs at runtime; CMake runs build_recomp.py unless MA7_ENGINE_DLL_DIR is given)
 cmake -S . -B build-static -DMA7_STATIC_ENGINE=ON
 cmake --build build-static
-ma7/prototype/ma7player ma7/samples/minimal.mid out.wav 5
+ma7/prototype/ma7player ma7/samples/minimal.mid --out out.wav --maxsecs 5
+ma7/prototype/ma7player ma7/samples/minimal.mid --play              (no WAV written)
 ma7/prototype/ma7live --selftest
 
-# D. Static harness loading original (or dynamic recompiled / custom) DLLs instead of its embedded cores
-MA7_ENGINE_DIR=$PWD ma7/prototype/ma7player ma7/samples/minimal.mid out.wav 5
-MA7_ENGINE_DIR=$PWD/build-recomp/engine ma7/prototype/ma7player ma7/samples/minimal.mid out.wav 5
+# D. Static harness loading original DLLs placed next to the EXEs (or via MA7_ENGINE_DIR for any external dir)
+cp M7_EmuSmw7.dll M7_EmuHw.dll ma7/prototype/
+ma7/prototype/ma7player ma7/samples/minimal.mid --out out.wav --maxsecs 5
+MA7_ENGINE_DIR=$PWD/build-recomp/engine ma7/prototype/ma7player ma7/samples/minimal.mid --out out.wav --maxsecs 5
 ```
 
 On Windows the default generated build uses WOW64 to run the 32-bit EXEs; on Linux use the 32-bit ELF harnesses from the CMake build (configure with `-DCMAKE_C_FLAGS=-m32 -DCMAKE_EXE_LINKER_FLAGS=-m32` if needed; CMake defaults to `-m32` on Linux hosts). `ma7live` realtime MIDI/waveOut/keyboard mode is Windows-only; `--selftest` works on both platforms, as do `ma7player` mode 0 and the offline harnesses in section 5.
@@ -132,34 +135,35 @@ All examples below assume the current directory is the repo root (`D:\Projects\O
 
 ## 1. Player CLI - `ma7\prototype\ma7player.exe`
 
-Offline render of a Standard MIDI File or SMAF MMF through the MA7 core to a 16-bit stereo WAV, or realtime playback.
+Offline render of a Standard MIDI File or SMAF MMF through the MA7 core to a 16-bit stereo WAV, or realtime playback. The input file is the only positional argument; all other parameters must be specified with `--flags`.
 
 ```
-ma7player.exe <in.mid|.mmf|.spf|.saf> <out.wav> [maxsecs=30] [transpose=0] [volume=127] [mode=0] [rate=48000] [seek_ms=0] [--play]
+ma7player.exe <in.mid|.mmf|.spf|.saf> [--out <out.wav>] [--maxsecs 30] [--transpose 0] [--volume 127] [--mode 0] [--rate 48000] [--seek-ms 0] [--play]
 ma7player.exe --help
 ```
 
-| Arg | Meaning |
+| Option | Meaning |
 |---|---|
-| `in` | input file; format auto-detected (`MThd` → SMF fmt 4, `MMMD` → SMAF fmt 1) |
-| `out.wav` | output WAV path |
-| `maxsecs` | max render length. SMF stops at the engine end callback + 0.4 s tail; MMF renders the full `maxsecs` (engine callback code 0 fires at start/stop, not at MMF end) |
-| `transpose` | -12..+12 semitones (clamped) |
-| `volume` | 0..127 (clamped), engine master volume |
-| `mode` | 0 = offline PCM pull via `Mapi_EmuGenerate` → WAV (default); 1 = realtime playback through the engine's internal DirectSound thread (no WAV written; waits for SMF end + 0.4 s tail or `maxsecs`, then exits) |
-| `rate` | sample rate in Hz: 22050, 32000, 44100, 48000 (default 48000; also scales the internal FM synth) |
-| `seek_ms` | optional start position in milliseconds (`Mapi_Melody_Seek`) |
-| `--play` | after rendering (mode 0) also play the WAV in realtime through the default WinMM output device |
+| `in` (positional) | input file; format auto-detected (`MThd` → SMF fmt 4, `MMMD` → SMAF fmt 1) |
+| `--out <out.wav>` | output WAV path. Required for normal mode 0 renders; optional with `--play` (if omitted, no WAV is written); ignored in mode 1 |
+| `--maxsecs <sec>` | max render length (default 30). SMF stops at the engine end callback + 0.4 s tail; MMF renders the full `--maxsecs` (engine callback code 0 fires at start/stop, not at MMF end) |
+| `--transpose <n>` | -12..+12 semitones (clamped, default 0) |
+| `--volume <n>` | 0..127 (clamped), engine master volume (default 127) |
+| `--mode <n>` | 0 = offline PCM pull via `Mapi_EmuGenerate` → `--out` (default); 1 = realtime playback through the engine's internal DirectSound thread (no WAV written; waits for SMF end + 0.4 s tail or `--maxsecs`, then exits) |
+| `--rate <hz>` | sample rate in Hz: 22050, 32000, 44100, 48000 (default 48000; also scales the internal FM synth) |
+| `--seek-ms <ms>` | optional start position in milliseconds (`Mapi_Melody_Seek`) |
+| `--play` | after rendering (mode 0) play the result in realtime through the default WinMM output device; `--out` may be omitted (no WAV written) |
 | `-h, --help` | detailed usage text |
 
 Examples:
 
 ```
-ma7\prototype\ma7player.exe ma7\samples\positive01.mid out.wav 30 0 127
-ma7\prototype\ma7player.exe ma7\samples\sample2.mmf out2.wav 10
-ma7\prototype\ma7player.exe ma7\samples\cowbell.mid out3.wav 5 0 127 0 48000 208500   (seek 208.5 s)
-ma7\prototype\ma7player.exe ma7\samples\sample2.mmf out2.wav 10 0 127 1              (mode 1 realtime via DirectSound)
-ma7\prototype\ma7player.exe ma7\samples\positive01.mid out.wav 20 --play            (render + play via WinMM)
+ma7\prototype\ma7player.exe ma7\samples\positive01.mid --out out.wav --maxsecs 30 --transpose 0 --volume 127
+ma7\prototype\ma7player.exe ma7\samples\sample2.mmf --out out2.wav --maxsecs 10
+ma7\prototype\ma7player.exe ma7\samples\cowbell.mid --out out3.wav --maxsecs 5 --seek-ms 208500   (seek 208.5 s)
+ma7\prototype\ma7player.exe ma7\samples\sample2.mmf --out out2.wav --maxsecs 10 --mode 1          (mode 1 realtime via DirectSound)
+ma7\prototype\ma7player.exe ma7\samples\sample2.mmf --play                                       (play without writing a WAV)
+ma7\prototype\ma7player.exe ma7\samples\positive01.mid --out out.wav --maxsecs 20 --play        (render + play via WinMM)
 ```
 
 Prints one JSON line, e.g.:
@@ -308,7 +312,7 @@ cmake --build build-static
 
 If `MA7_ENGINE_DLL_DIR` is omitted, CMake configure runs `ma7/tools/build_recomp.py --out <build>/recompiled_engine` automatically (Python 3 + GNU `as`/`objcopy` required). With a prebuilt directory, Windows static linking needs only Python 3 for `build_static_engine.py`; Linux embeds the DLL images directly.
 
-The GitHub Actions workflow `.github/workflows/nightly.yml` has a `recompiled-engine` job that builds the recompiled DLLs (verified against their manifest hashes) and uploads them; the Windows MSVC/MinGW and Linux jobs then build statically linked harnesses with the recompiled cores, run the tracked test suite with recompiled cores (`ma7/tests/`), package static EXEs + `ma7/engine/recompiled_bin/` + sources/tools/tests, and update the `nightly` release on pushes to `main`.
+The GitHub Actions workflow `.github/workflows/nightly.yml` has a `recompiled-engine` job that builds the recompiled DLLs (verified against their manifest hashes) and uploads them as static-link inputs; **every CI harness job is static** (`-DMA7_STATIC_ENGINE=ON`): Windows MSVC (`windows-x86-msvc`), Windows MinGW32 cross-build (`windows-x86-mingw32`), and Linux GCC (`linux-x86-gcc`) all link/embed the recompiled cores, run the tracked test suite in `--mode static` with no engine DLLs present (`ma7/tests/`), package static EXEs + `ma7/engine/recompiled_bin/` + sources/tools/tests, and update the `nightly` release on pushes to `main`. No dynamic harness build is run in CI.
 
 ## 8. Engine decompilation & recompiled replacement DLLs
 
@@ -338,7 +342,7 @@ Complete sources for both engine DLLs live under `ma7/engine/` (see `ma7/engine/
   `--mode dynamic --engine-dir <dir>` or `--mode static --override-dir <dir>`; `ma7/tests/test_blob_editor.py`
   and `ma7/tests/test_soundbank_editor.py` test the GUI/editor APIs (the latter also builds and renders a
   custom-bank engine through the static/dynamic harness). CI runs these against the native recompiled
-  cores (dynamic and static).
+  cores using static harnesses only; dynamic builds remain available locally for comparison.
 
 ### Sound-bank data structures & custom MIDI playback
 - `ma7/FINDINGS.md` §8 and `.work/ledgers/M4_soundbank_structures.md` (+ `M4_soundbank_schema.json`) map the

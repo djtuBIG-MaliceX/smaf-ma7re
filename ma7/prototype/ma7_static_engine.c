@@ -25,6 +25,7 @@ extern const unsigned char ma7_hw_image[];
 extern void ma7_static_engine_imports_init(void);
 
 static int g_smw7_loaded, g_hw_loaded;
+static int g_smw7_logged, g_hw_logged;
 
 static const char *ms_base_name(const char *path) {
     const char *a = strrchr(path, '/');
@@ -43,6 +44,22 @@ static int ms_is_smw7_name(const char *name) {
     return name && lstrcmpiA(ms_base_name(name), "M7_EmuSmw7.dll") == 0;
 }
 
+static int *ms_log_flag(const char *name) {
+    return ms_is_smw7_name(name) ? &g_smw7_logged : &g_hw_logged;
+}
+
+static void ms_sibling_path(const char *path, const char *name, char *out, size_t outsz) {
+    out[0] = 0;
+    const char *a = strrchr(path, '\\');
+    const char *b = strrchr(path, '/');
+    const char *base = a > b ? a + 1 : (b ? b + 1 : path);
+    size_t dirlen = (size_t)(base - path);
+    size_t nlen = strlen(name);
+    if (dirlen + nlen + 1 > outsz) return;
+    memcpy(out, path, dirlen);
+    memcpy(out + dirlen, name, nlen + 1);
+}
+
 /* Static builds use the linked cores by default.  An external engine directory
  * (MA7_ENGINE_DIR, or an external DLL directory selected by ma7_set_engine_dir) overrides
  * them, so static executables can also load original or dynamic recompiled DLLs. */
@@ -53,18 +70,50 @@ static int ms_external_engine_requested(void) {
            GetFileAttributesA("M7_EmuHw.dll") != INVALID_FILE_ATTRIBUTES;
 }
 
+static void ms_report_external(const char *name, HMODULE h, const char *requested) {
+    if (!h) {
+        fprintf(stderr, "[ma7] engine: EXTERNAL DLL load failed: %s (requested %s)\n", ms_base_name(name), requested);
+        return;
+    }
+    int *logged = ms_log_flag(name);
+    if (*logged) return;
+    *logged = 1;
+    char path[MAX_PATH];
+    DWORD n = GetModuleFileNameA(h, path, (DWORD)sizeof path);
+    if (n > 0 && n < (DWORD)sizeof path) {
+        const char *other = ms_is_smw7_name(name) ? "M7_EmuHw.dll" : "M7_EmuSmw7.dll";
+        char companion[MAX_PATH];
+        ms_sibling_path(path, other, companion, sizeof companion);
+        if (companion[0] && GetFileAttributesA(companion) != INVALID_FILE_ATTRIBUTES)
+            fprintf(stderr, "[ma7] engine: EXTERNAL DLL loaded: %s=%s; companion %s=%s (static build override)\n",
+                    ms_base_name(name), path, other, companion);
+        else
+            fprintf(stderr, "[ma7] engine: EXTERNAL DLL loaded: %s=%s (static build override)\n", ms_base_name(name), path);
+    } else {
+        fprintf(stderr, "[ma7] engine: EXTERNAL DLL loaded: %s from %s (static build override)\n", ms_base_name(name), requested);
+    }
+}
+
 static HMODULE ms_load_external(const char *name) {
     const char *bn = ms_base_name(name);
+    char requested[MAX_PATH];
+    snprintf(requested, sizeof requested, "%s", bn);
     char cwd[MAX_PATH];
     if (GetCurrentDirectoryA(MAX_PATH, cwd)) {
         char full[MAX_PATH];
         int n = _snprintf(full, sizeof full, "%s\\%s", cwd, bn);
         if (n > 0 && n < (int)sizeof full) {
+            snprintf(requested, sizeof requested, "%s", full);
             HMODULE h = LoadLibraryA(full);
-            if (h) return h;
+            if (h) {
+                ms_report_external(name, h, requested);
+                return h;
+            }
         }
     }
-    return LoadLibraryA(bn);
+    HMODULE h = LoadLibraryA(bn);
+    ms_report_external(name, h, requested);
+    return h;
 }
 
 static int ms_embedded_base(HMODULE h) {
@@ -130,8 +179,22 @@ HMODULE WINAPI ma7_static_LoadLibraryA(LPCSTR name) {
     if (!name || !name[0]) return NULL;
     if (ms_is_engine_name(name)) {
         if (ms_external_engine_requested()) return ms_load_external(name);
-        if (ms_is_smw7_name(name)) return ms_init_image(ma7_smw7_image, &g_smw7_loaded, "M7_EmuSmw7.dll");
-        return ms_init_image(ma7_hw_image, &g_hw_loaded, "M7_EmuHw.dll");
+        HMODULE h = ms_is_smw7_name(name)
+            ? ms_init_image(ma7_smw7_image, &g_smw7_loaded, "M7_EmuSmw7.dll")
+            : ms_init_image(ma7_hw_image, &g_hw_loaded, "M7_EmuHw.dll");
+        if (h) {
+            int *logged = ms_log_flag(name);
+            if (!*logged) {
+                *logged = 1;
+                char exe[MAX_PATH];
+                DWORD en = GetModuleFileNameA(NULL, exe, MAX_PATH);
+                if (en > 0 && en < MAX_PATH)
+                    fprintf(stderr, "[ma7] engine: STATIC EMBEDDED recompiled core loaded: %s (linked into executable %s; no external DLL)\n", ms_base_name(name), exe);
+                else
+                    fprintf(stderr, "[ma7] engine: STATIC EMBEDDED recompiled core loaded: %s (linked into executable; no external DLL)\n", ms_base_name(name));
+            }
+        }
+        return h;
     }
     return LoadLibraryA(name);
 }

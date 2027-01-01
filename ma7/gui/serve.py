@@ -223,7 +223,7 @@ def run_render(name, secs, transpose, volume, seek, rate, engine='original'):
     wav = os.path.join(CACHE, h + '.wav')
     meta_path = os.path.join(CACHE, h + '.json')
     if not (os.path.isfile(wav) and os.path.isfile(meta_path)):
-        cmd = [PLAYER, path, wav, f"{max_sec:.3f}", str(int(transpose)), str(int(volume)), "0", str(int(rate)), str(int(seek * 1000))]
+        cmd = [PLAYER, path, "--out", wav, "--maxsecs", f"{max_sec:.3f}", "--transpose", str(int(transpose)), "--volume", str(int(volume)), "--mode", "0", "--rate", str(int(rate)), "--seek-ms", str(int(seek * 1000))]
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=120, env=env)
         out = None
         for line in p.stdout.splitlines():

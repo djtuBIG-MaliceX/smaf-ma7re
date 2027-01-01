@@ -1751,7 +1751,8 @@ HMODULE WINAPI LoadLibraryA(const char *name) {
         const uint8_t *img = embedded_engine_image(name, &ilen);
         if (img && ilen) {
             HMODULE eh = load_pe_image_bytes(img, ilen, name);
-            if (!eh) g_last_error = 126;
+            if (eh) fprintf(stderr, "[ma7] engine: STATIC EMBEDDED recompiled core loaded: %s (embedded in executable %s; no external DLL)\n", base_name(name), g_main_exe);
+            else { g_last_error = 126; fprintf(stderr, "[ma7] engine: STATIC EMBEDDED recompiled core failed: %s\n", base_name(name)); }
             return eh;
         }
     }
@@ -1763,8 +1764,33 @@ HMODULE WINAPI LoadLibraryA(const char *name) {
         g_last_error = 126;
         return NULL;
     }
+    char shown[4096];
+    if (path[0] != '/') {
+        char cwd[2048];
+        const char *p = path;
+        while (p[0] == '.' && p[1] == '/') p += 2;
+        if (getcwd(cwd, sizeof cwd)) snprintf(shown, sizeof shown, "%s/%s", cwd, p);
+        else snprintf(shown, sizeof shown, "%s", path);
+    } else {
+        snprintf(shown, sizeof shown, "%s", path);
+    }
     HMODULE h = load_pe_library(path);
-    if (!h) g_last_error = 126;
+    if (h) {
+#ifdef MA7_STATIC_ENGINE
+        fprintf(stderr, "[ma7] engine: EXTERNAL PE DLL loaded: %s (static build override)\n", shown);
+#else
+        fprintf(stderr, "[ma7] engine: DYNAMIC PE DLL loaded: %s\n", shown);
+#endif
+    } else {
+        g_last_error = 126;
+        fprintf(stderr, "[ma7] engine: %s PE DLL load failed: %s\n",
+#ifdef MA7_STATIC_ENGINE
+                "EXTERNAL",
+#else
+                "DYNAMIC",
+#endif
+                shown);
+    }
     return h;
 }
 

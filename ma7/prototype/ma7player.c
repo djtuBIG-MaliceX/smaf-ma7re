@@ -1,7 +1,9 @@
 /* ma7player.c - MA7 (Yamaha ATS MA7 SMAF) playback CLI built on M7_EmuSmw7.dll Mapi API.
- * Usage: ma7player <in.mid|in.mmf|in.spf|in.saf> <out.wav> [maxsecs=30] [transpose=0] [volume=127] [mode=0] [rate=48000]
+ * Usage: ma7player <in.mid|in.mmf|in.spf|in.saf> [--out out.wav] [--maxsecs 30] [--transpose 0]
+ *        [--volume 127] [--mode 0] [--rate 48000] [--seek-ms 0] [--play]
+ * The input file is the only positional argument; all other parameters are --flags.
  * Auto-detects SMF (MThd -> fmt 4) / SMAF MMF (MMMD -> fmt 1); renders PCM via Mapi_EmuGenerate (mode 0),
- * stops after the sequence-end callback plus a short tail, writes 16-bit stereo WAV, prints one JSON line. */
+ * stops after the sequence-end callback plus a short tail, optionally writes 16-bit stereo WAV, prints one JSON line. */
 #include "ma7_win32.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,63 +78,125 @@ static void write_wav(const char *path, short *pcm, int frames, int rate) {
 static void print_help(const char *prog) {
     printf("ma7player - Yamaha MA7 (SMAF/SMF emulation core) offline renderer / realtime player\n"
            "\n"
-           "Usage: %s <in> <out.wav> [maxsecs=30] [transpose=0] [volume=127] [mode=0] [rate=48000] [seek_ms=0] [--play]\n"
+           "Usage: %s <in> [--out <out.wav>] [--maxsecs 30] [--transpose 0] [--volume 127]\n"
+           "           [--mode 0] [--rate 48000] [--seek-ms 0] [--play]\n"
            "\n"
-           "Positional arguments:\n"
-           "  <in>        input file: .mid/.smf (auto-detected SMF), .mmf (MMMD SMAF), .spf (fmt 13), .saf (fmt 14)\n"
-           "  <out.wav>   output WAV path, 16-bit stereo (written in mode 0 only; ignored in mode 1)\n"
-           "  maxsecs     render/playback limit in seconds (default 30; SMF stops 0.4 s after sequence-end callback)\n"
-           "  transpose   key shift in semitones -12..12 (default 0; Mapi_Melody_Control 0x11110030)\n"
-           "  volume      master volume 0..127 (default 127; Mapi_Melody_Control 0x1111002c)\n"
-           "  mode        0 = offline render via Mapi_EmuGenerate into <out.wav> (default)\n"
-           "              1 = realtime playback through the engine's internal DirectSound thread (no WAV output;\n"
-           "                  audio goes to the default DirectSound device, process exits after end/maxsecs)\n"
-           "  rate        engine sample rate: 22050, 32000, 44100 or 48000 (default 48000; also scales the FM synth)\n"
-           "  seek_ms     start offset in ms (Mapi_Melody_Seek, default 0; SMF/MMF)\n"
+           "The input file is the only positional argument; all other parameters are --flags.\n"
+           "\n"
+           "Input:\n"
+           "  <in>              input file: .mid/.smf (auto-detected SMF), .mmf (MMMD SMAF), .spf (fmt 13), .saf (fmt 14)\n"
            "\n"
            "Options:\n"
-           "  --play      after rendering (mode 0) play the result in realtime through the default WinMM device\n"
-           "  -h, --help  show this help and exit\n"
+           "  --out <out.wav>   output WAV path, 16-bit stereo (mode 0 only; ignored in mode 1).\n"
+           "                    Required for normal mode 0 renders; optional with --play (if omitted, no WAV is written)\n"
+           "  --maxsecs <sec>   render/playback limit in seconds (default 30; SMF stops 0.4 s after sequence-end callback)\n"
+           "  --transpose <n>   key shift in semitones -12..12 (default 0; Mapi_Melody_Control 0x11110030)\n"
+           "  --volume <n>      master volume 0..127 (default 127; Mapi_Melody_Control 0x1111002c)\n"
+           "  --mode <n>        0 = offline render via Mapi_EmuGenerate into --out (default)\n"
+           "                    1 = realtime playback through the engine's internal DirectSound thread (no WAV output;\n"
+           "                        audio goes to the default DirectSound device, process exits after end/maxsecs)\n"
+           "  --rate <hz>       engine sample rate: 22050, 32000, 44100 or 48000 (default 48000; also scales the FM synth)\n"
+           "  --seek-ms <ms>    start offset in ms (Mapi_Melody_Seek, default 0; SMF/MMF)\n"
+           "  --play            after rendering (mode 0) play the result in realtime through the default WinMM device;\n"
+           "                    --out may be omitted, in which case no WAV file is written\n"
+           "  -h, --help        show this help and exit\n"
            "\n"
            "Prints one JSON line. Mode 0: ok/fmt/rate/frames/seconds/peak/rms/end_callback/callbacks/ended.\n"
            "Mode 1: ok/fmt/rate/mode/realtime/seconds/end_callback/callbacks/ended.\n"
            "  end_callback: 1 = SMF sequence end reached; -1 = stopped by maxsecs (always for MMF).\n"
+           "The engine source actually loaded is printed on stderr as a [ma7] engine: line.\n"
            "\n"
-           "Examples:\n"
-           "  %s ma7\\samples\\sample2.mmf out.wav 10\n"
-           "  %s ma7\\samples\\pan127.mid out.wav 5 0 127 0 48000\n"
-           "  %s ma7\\samples\\sample2.mmf out.wav 10 0 127 1\n"
-           "  %s ma7\\samples\\positive01.mid out.wav 20 --play\n",
-           prog, prog, prog, prog, prog);
+           "Examples:\n", prog);
+    printf("  %s ma7\\samples\\sample2.mmf --out out.wav --maxsecs 10\n", prog);
+    printf("  %s ma7\\samples\\pan127.mid --out out.wav --maxsecs 5 --transpose 0 --volume 127 --rate 48000\n", prog);
+    printf("  %s ma7\\samples\\sample2.mmf --out out.wav --maxsecs 10 --mode 1\n", prog);
+    printf("  %s ma7\\samples\\positive01.mid --out out.wav --maxsecs 20 --play\n", prog);
+    printf("  %s ma7\\samples\\sample2.mmf --play              (play without writing a WAV)\n", prog);
 }
 /* Engine directory resolution is shared via ma7_win32.h (ma7_set_engine_dir). */
+
+static int opt_value(const char *arg, const char *name, int *i, int argc, char **argv, const char **val) {
+    size_t n = strlen(name);
+    if (strcmp(arg, name) == 0) {
+        if (*i + 1 >= argc) return -1;
+        *val = argv[++(*i)];
+        return 1;
+    }
+    if (strncmp(arg, name, n) == 0 && arg[n] == '=') {
+        *val = arg + n + 1;
+        return 1;
+    }
+    return 0;
+}
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     int play = 0;
-    const char *pos[8]; int npos = 0;
+    const char *in_arg = 0, *out_arg = 0;
+    double maxsecs = 30.0;
+    int transpose = 0, volume = 127, mode = 0, rate = 48000, start_tick = 0;
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) { print_help(argv[0]); return 0; }
-        if (!strcmp(argv[i], "--play")) { play = 1; continue; }
-        if (argv[i][0] == '-' && argv[i][1] == '-') { printf("{\"error\":\"unknown option %s (try --help)\"}\n", argv[i]); return 2; }
-        if (npos < 8) pos[npos++] = argv[i];
+        const char *a = argv[i];
+        const char *val = 0;
+        int pr = 0;
+        if (!strcmp(a, "-h") || !strcmp(a, "--help")) { print_help(argv[0]); return 0; }
+        if (!strcmp(a, "--play")) { play = 1; continue; }
+        if ((pr = opt_value(a, "--out", &i, argc, argv, &val))) {
+            if (pr < 0) { printf("{\"error\":\"--out requires a value\"}\n"); return 2; }
+            out_arg = val;
+            continue;
+        }
+        if ((pr = opt_value(a, "--maxsecs", &i, argc, argv, &val))) {
+            if (pr < 0) { printf("{\"error\":\"--maxsecs requires a value\"}\n"); return 2; }
+            maxsecs = atof(val);
+            continue;
+        }
+        if ((pr = opt_value(a, "--transpose", &i, argc, argv, &val))) {
+            if (pr < 0) { printf("{\"error\":\"--transpose requires a value\"}\n"); return 2; }
+            transpose = atoi(val);
+            continue;
+        }
+        if ((pr = opt_value(a, "--volume", &i, argc, argv, &val))) {
+            if (pr < 0) { printf("{\"error\":\"--volume requires a value\"}\n"); return 2; }
+            volume = atoi(val);
+            continue;
+        }
+        if ((pr = opt_value(a, "--mode", &i, argc, argv, &val))) {
+            if (pr < 0) { printf("{\"error\":\"--mode requires a value\"}\n"); return 2; }
+            mode = atoi(val);
+            continue;
+        }
+        if ((pr = opt_value(a, "--rate", &i, argc, argv, &val))) {
+            if (pr < 0) { printf("{\"error\":\"--rate requires a value\"}\n"); return 2; }
+            rate = atoi(val);
+            continue;
+        }
+        if ((pr = opt_value(a, "--seek-ms", &i, argc, argv, &val))) {
+            if (pr < 0) { printf("{\"error\":\"--seek-ms requires a value\"}\n"); return 2; }
+            start_tick = atoi(val);
+            continue;
+        }
+        if (a[0] == '-' && a[1]) { printf("{\"error\":\"unknown option %s (try --help)\"}\n", a); return 2; }
+        if (in_arg) { printf("{\"error\":\"unexpected positional argument %s (only input is positional; use --flags for options)\"}\n", a); return 2; }
+        in_arg = a;
     }
-    if (npos < 2) { printf("usage: ma7player <in> <out.wav> [maxsecs] [transpose] [volume] [mode] [rate] [seek_ms] [--play]  (--help for details)\n"); return 2; }
+    if (!in_arg) {
+        printf("usage: ma7player <in> [--out <out.wav>] [--maxsecs 30] [--transpose 0] [--volume 127] [--mode 0] [--rate 48000] [--seek-ms 0] [--play]  (--help for details)\n");
+        return 2;
+    }
     char inAbs[MAX_PATH], outAbs[MAX_PATH];
-    const char *file = pos[0], *out = pos[1];
-    ma7_get_full_path(pos[0], inAbs, sizeof inAbs); file = inAbs;
-    ma7_get_full_path(pos[1], outAbs, sizeof outAbs); out = outAbs;
-    double maxsecs = npos > 2 ? atof(pos[2]) : 30.0;
-    int transpose = npos > 3 ? atoi(pos[3]) : 0;
-    int volume = npos > 4 ? atoi(pos[4]) : 127;
-    int mode = npos > 5 ? atoi(pos[5]) : 0;
-    int rate = npos > 6 ? atoi(pos[6]) : 48000;
-    int start_tick = npos > 7 ? atoi(pos[7]) : 0;
+    const char *file = in_arg, *out = 0;
+    ma7_get_full_path(in_arg, inAbs, sizeof inAbs); file = inAbs;
+    if (out_arg && out_arg[0]) { ma7_get_full_path(out_arg, outAbs, sizeof outAbs); out = outAbs; }
     if (mode != 0 && mode != 1) { printf("{\"error\":\"unsupported mode %d (0=offline WAV, 1=realtime DirectSound)\"}\n", mode); return 2; }
+    if (!out && !play && mode == 0) {
+        printf("{\"error\":\"--out <out.wav> is required in mode 0 unless --play is specified\"}\n");
+        return 2;
+    }
     if (transpose < -12) transpose = -12; if (transpose > 12) transpose = 12;
     if (volume < 0) volume = 0; if (volume > 127) volume = 127;
     ma7_set_engine_dir();
-    HMODULE h = LoadLibraryA("M7_EmuSmw7.dll"); if (!h) { printf("{\"error\":\"load M7_EmuSmw7.dll failed\"}\n"); return 1; }
+    HMODULE h = ma7_load_engine(); if (!h) { printf("{\"error\":\"load M7_EmuSmw7.dll failed\"}\n"); return 1; }
 #define GP(n) GetProcAddress(h, n)
     PFN_EmuInit pEmuInit=(PFN_EmuInit)GP("Mapi_EmuInitialize");
     PFN_Void pInit=(PFN_Void)GP("Mapi_Initialize");
@@ -228,7 +292,7 @@ int main(int argc, char **argv) {
     }
     int peak = 0; double sumsq = 0;
     for (int i = 0; i < frames * 2; i++) { int v = pcm[i]; int a = v < 0 ? -v : v; if (a > peak) peak = a; sumsq += (double)v * v; }
-    write_wav(out, pcm, frames, rate);
+    if (out) write_wav(out, pcm, frames, rate);
     if (play && frames > 0) {
 #ifdef _WIN32
         /* --play: play the rendered PCM in realtime through the default WinMM output device. */
@@ -248,7 +312,7 @@ int main(int argc, char **argv) {
             free(wav);
         }
 #else
-        fprintf(stderr, "ma7player: --play is Windows-only; WAV written\n");
+        fprintf(stderr, "ma7player: --play is Windows-only%s\n", out ? "; WAV written" : "");
 #endif
     }
     printf("{\"ok\":true,\"fmt\":%d,\"rate\":%d,\"frames\":%d,\"seconds\":%.3f,\"peak\":%d,\"rms\":%.1f,\"end_callback\":%d,\"callbacks\":%d,\"ended\":%s}\n",

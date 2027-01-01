@@ -56,7 +56,7 @@ in-process by `ma7_linux_pe.c`. Static EXEs still honor `MA7_ENGINE_DIR`/externa
 as an override. Use the replacement DLLs with the harnesses via `MA7_ENGINE_DIR`:
 
 ```bash
-MA7_ENGINE_DIR=$PWD/build-recomp/engine ma7/prototype/ma7player.exe ma7/samples/minimal.mid out.wav 2
+MA7_ENGINE_DIR=$PWD/build-recomp/engine ma7/prototype/ma7player.exe ma7/samples/minimal.mid --out out.wav --maxsecs 2
 MA7_ENGINE_DIR=$PWD/build-recomp/engine ma7/prototype/ma7live.exe --selftest
 python ma7/tools/equiv_engines.py --new-dir build-recomp/engine
 ```

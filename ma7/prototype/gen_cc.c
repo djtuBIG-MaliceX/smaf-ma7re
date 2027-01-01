@@ -96,7 +96,7 @@ int main(int argc, char **argv) {
     { char dir[MAX_PATH]; if (ma7_exe_dir(dir, sizeof dir)) snprintf(outbuf, sizeof outbuf, "%scctab.bin", dir); else snprintf(outbuf, sizeof outbuf, "cctab.bin"); }
     const char *outfn = argc > 1 ? argv[1] : outbuf;
     ma7_set_engine_dir();
-    HMODULE h = LoadLibraryA("M7_EmuSmw7.dll"); if (!h) return 1;
+    HMODULE h = ma7_load_engine(); if (!h) return 1;
 #define GP(n) GetProcAddress(h, n)
     PFN_EmuInit pEmuInit=(PFN_EmuInit)GP("Mapi_EmuInitialize");
     PFN_Void pInit=(PFN_Void)GP("Mapi_Initialize");

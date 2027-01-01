@@ -74,6 +74,11 @@ def run(exe, args, cwd, env, timeout=120):
     return p
 
 
+def require_engine_log(p, label):
+    if "[ma7] engine:" not in p.stderr:
+        raise RuntimeError("%s did not report the loaded engine on stderr: %s" % (label, p.stderr[-500:]))
+
+
 def last_json(stdout):
     for line in reversed(stdout.splitlines()):
         line = line.strip()
@@ -150,7 +155,9 @@ def main():
             secs = exp["secs"] if exp else 1
             out = os.path.join(work, "sample_%02d.wav" % i)
             created_wavs.append(out)
-            p = run(exe_path(bin_dir, "ma7player"), [inp, out, secs, 0, 127, 0, 48000], work, env)
+            p = run(exe_path(bin_dir, "ma7player"),
+                    [inp, "--out", out, "--maxsecs", str(secs), "--transpose", "0", "--volume", "127", "--mode", "0", "--rate", "48000"], work, env)
+            require_engine_log(p, "ma7player")
             if p.returncode != 0:
                 raise RuntimeError("ma7player failed on %s rc=%d: %s %s" % (fn, p.returncode, p.stdout[-300:], p.stderr[-300:]))
             js = last_json(p.stdout)
@@ -169,11 +176,22 @@ def main():
             remove_if_exists(out)
         checks["ma7player_all_samples"] = True
         checks["ma7player_exact_fixtures"] = True
+        # --play without --out must be accepted and must not require/write a WAV file (maxsecs 0 avoids audio output)
+        p = run(exe_path(bin_dir, "ma7player"),
+                [os.path.join(SAMPLES, "minimal.mid"), "--play", "--maxsecs", "0"], work, env)
+        require_engine_log(p, "ma7player --play")
+        if p.returncode != 0:
+            raise RuntimeError("ma7player --play without --out failed rc=%d out=%s err=%s" % (p.returncode, p.stdout[-300:], p.stderr[-300:]))
+        js = last_json(p.stdout)
+        if not js.get("ok") or js.get("frames") != 0:
+            raise RuntimeError("ma7player --play without --out unexpected stats: %s" % js)
+        checks["ma7player_play_without_out"] = True
 
         # ma7live --selftest
         selftest_wav = os.path.join(bin_dir, "live_selftest.wav")
         created_wavs.append(selftest_wav)
         p = run(exe_path(bin_dir, "ma7live"), ["--selftest"], bin_dir, env, timeout=120)
+        require_engine_log(p, "ma7live")
         if p.returncode != 0 or "selftest rms=1512.0 peak=12415" not in p.stdout:
             raise RuntimeError("ma7live --selftest failed rc=%d out=%s err=%s" % (p.returncode, p.stdout[-500:], p.stderr[-300:]))
         validate_wav(selftest_wav)
@@ -182,6 +200,7 @@ def main():
 
         # live4
         p = run(exe_path(bin_dir, "live4"), [], bin_dir, env)
+        require_engine_log(p, "live4")
         if p.returncode != 0 or "rms=1526.3 peak=11209" not in p.stdout:
             raise RuntimeError("live4 failed rc=%d out=%s" % (p.returncode, p.stdout[-500:]))
         live4_wav = os.path.join(bin_dir, "live4.wav")
@@ -191,6 +210,7 @@ def main():
 
         # livectl
         p = run(exe_path(bin_dir, "livectl"), [], bin_dir, env)
+        require_engine_log(p, "livectl")
         if p.returncode != 0 or "wrote livectl.wav segs=14 N=19200" not in p.stdout:
             raise RuntimeError("livectl failed rc=%d out=%s" % (p.returncode, p.stdout[-500:]))
         livectl_wav = os.path.join(bin_dir, "livectl.wav")
@@ -203,6 +223,7 @@ def main():
         created_wavs.append(out)
         p = run(exe_path(bin_dir, "cbprobe"),
                 [os.path.join(SAMPLES, "sample2.mmf"), out, 1, 0, 127], work, env)
+        require_engine_log(p, "cbprobe")
         if p.returncode != 0 or "[cb] frame=0 slot=1 code=0 param=0" not in p.stdout or "frame=47520" not in p.stdout:
             raise RuntimeError("cbprobe failed rc=%d out=%s" % (p.returncode, p.stdout[-800:]))
         js = last_json(p.stdout)
@@ -215,6 +236,7 @@ def main():
         created_wavs.append(out)
         p = run(exe_path(bin_dir, "render"),
                 [os.path.join(SAMPLES, "minimal.mid"), out, 0, 48000, 4, 2, 0], work, env)
+        require_engine_log(p, "render")
         if p.returncode != 0 or "rendered frames=96000" not in p.stdout or "end_event=1" not in p.stdout:
             raise RuntimeError("render failed rc=%d out=%s" % (p.returncode, p.stdout[-800:]))
         validate_wav(out, 96000)
@@ -224,6 +246,7 @@ def main():
         # gen_table partial probe (writes full 128x128x11 table, one entry checked)
         out = os.path.join(work, "gt.bin")
         p = run(exe_path(bin_dir, "gen_table"), [out, 0, 0, 60, 60], work, env)
+        require_engine_log(p, "gen_table")
         if p.returncode != 0 or "done ok=1 fail=0" not in p.stdout:
             raise RuntimeError("gen_table failed rc=%d out=%s" % (p.returncode, p.stdout[-800:]))
         if os.path.getsize(out) != 180224:
@@ -239,6 +262,7 @@ def main():
         # gen_cc full probe (~10s) reproduces shipped cctab.bin
         out = os.path.join(work, "gc.bin")
         p = run(exe_path(bin_dir, "gen_cc"), [out], work, env, timeout=180)
+        require_engine_log(p, "gen_cc")
         if p.returncode != 0 or "ok cc7=128 cc10=128 bend=16384" not in p.stdout:
             raise RuntimeError("gen_cc failed rc=%d out=%s" % (p.returncode, p.stdout[-800:]))
         if os.path.getsize(out) != 33024 or sha_file(out) != CCTAB_SHA:
@@ -254,7 +278,11 @@ def main():
             out = os.path.join(work, "override.wav")
             created_wavs.append(out)
             p = run(exe_path(bin_dir, "ma7player"),
-                    [os.path.join(SAMPLES, "minimal.mid"), out, 5, 0, 127, 0, 48000], work, env2)
+                    [os.path.join(SAMPLES, "minimal.mid"), "--out", out, "--maxsecs", "5",
+                     "--transpose", "0", "--volume", "127", "--mode", "0", "--rate", "48000"], work, env2)
+            require_engine_log(p, "ma7player static override")
+            if "EXTERNAL" not in p.stderr:
+                raise RuntimeError("static override did not report EXTERNAL engine load: %s" % p.stderr[-500:])
             if p.returncode != 0:
                 raise RuntimeError("static exe external override failed rc=%d out=%s" % (p.returncode, p.stdout[-500:]))
             js = last_json(p.stdout)

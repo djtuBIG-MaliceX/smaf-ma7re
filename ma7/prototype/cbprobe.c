@@ -87,7 +87,7 @@ int main(int argc, char **argv) {
     if (transpose < -12) transpose = -12; if (transpose > 12) transpose = 12;
     if (volume < 0) volume = 0; if (volume > 127) volume = 127;
     ma7_set_engine_dir();
-    HMODULE h = LoadLibraryA("M7_EmuSmw7.dll"); if (!h) { printf("{\"error\":\"load M7_EmuSmw7.dll failed\"}\n"); return 1; }
+    HMODULE h = ma7_load_engine(); if (!h) { printf("{\"error\":\"load M7_EmuSmw7.dll failed\"}\n"); return 1; }
 #define GP(n) GetProcAddress(h, n)
     PFN_EmuInit pEmuInit=(PFN_EmuInit)GP("Mapi_EmuInitialize");
     PFN_Void pInit=(PFN_Void)GP("Mapi_Initialize");

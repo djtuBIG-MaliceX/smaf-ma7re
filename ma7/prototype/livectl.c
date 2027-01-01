@@ -57,7 +57,7 @@ static void replay_blob(const unsigned char *b, int len) {
 }
 static int live_init(const char *hw_blob, const char *start_blob) {
     ma7_set_engine_dir();
-    HMODULE h = LoadLibraryA("M7_EmuSmw7.dll"); if (!h) return -1;
+    HMODULE h = ma7_load_engine(); if (!h) return -1;
 #define GP(n) GetProcAddress(h, n)
     PFN_EmuInit pEmuInit=(PFN_EmuInit)GP("Mapi_EmuInitialize");
     PFN_Void pInit=(PFN_Void)GP("Mapi_Initialize");
