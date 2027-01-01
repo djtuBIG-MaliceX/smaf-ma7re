@@ -1571,34 +1571,23 @@ static int resolve_library_path(const char *name, char *out, size_t outsz) {
     return 0;
 }
 
-static HMODULE load_pe_library(const char *path) {
+static HMODULE load_pe_image_bytes(const uint8_t *file, size_t flen, const char *name) {
     install_fs_teb();
-    FILE *f = fopen(path, "rb");
-    if (!f) { TRACE("[pe] cannot open %s: %s\n", path, strerror(errno)); return NULL; }
-    fseek(f, 0, SEEK_END);
-    long flen = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (flen <= 0) { fclose(f); return NULL; }
-    uint8_t *file = (uint8_t *)malloc((size_t)flen);
-    if (!file) { fclose(f); return NULL; }
-    if (fread(file, 1, (size_t)flen, f) != (size_t)flen) { fclose(f); free(file); return NULL; }
-    fclose(f);
-    if ((size_t)flen < sizeof(IMAGE_DOS_HEADER)) { free(file); return NULL; }
+    if (flen < sizeof(IMAGE_DOS_HEADER)) return NULL;
     IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)file;
-    if (dos->e_magic != IMAGE_DOS_SIGNATURE) { free(file); return NULL; }
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return NULL;
     size_t peoff = dos->e_lfanew;
-    if (peoff + sizeof(IMAGE_NT_HEADERS) > (size_t)flen) { free(file); return NULL; }
+    if (peoff + sizeof(IMAGE_NT_HEADERS) > flen) return NULL;
     IMAGE_NT_HEADERS *nt0 = (IMAGE_NT_HEADERS *)(file + peoff);
     if (nt0->Signature != IMAGE_NT_SIGNATURE || nt0->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC) {
-        free(file);
         return NULL;
     }
     size_t image_size = ((size_t)nt0->OptionalHeader.SizeOfImage + 0xFFFu) & ~(size_t)0xFFFu;
     uint8_t *base = (uint8_t *)ma7_virtual_alloc((void *)(uintptr_t)nt0->OptionalHeader.ImageBase, image_size);
     if (!base) base = (uint8_t *)ma7_virtual_alloc(NULL, image_size);
-    if (!base) { free(file); return NULL; }
+    if (!base) return NULL;
     size_t headers = nt0->OptionalHeader.SizeOfHeaders;
-    if (headers > (size_t)flen) headers = (size_t)flen;
+    if (headers > flen) headers = flen;
     if (headers > image_size) headers = image_size;
     memcpy(base, file, headers);
     IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + peoff);
@@ -1608,8 +1597,8 @@ static HMODULE load_pe_library(const char *path) {
         size_t dst = sec->VirtualAddress;
         size_t src = sec->PointerToRawData;
         size_t sz = sec->SizeOfRawData;
-        if (src >= (size_t)flen) continue;
-        if (src + sz > (size_t)flen) sz = (size_t)flen - src;
+        if (src >= flen) continue;
+        if (src + sz > flen) sz = flen - src;
         if (dst >= image_size) continue;
         if (dst + sz > image_size) sz = image_size - dst;
         memcpy(base + dst, file + src, sz);
@@ -1652,16 +1641,16 @@ static HMODULE load_pe_library(const char *path) {
             for (uint32_t i = 0; thunks[i].u1.AddressOfData; i++) {
                 uint32_t v = thunks[i].u1.AddressOfData;
                 unsigned ord = 0;
-                const char *name = NULL;
+                const char *fn_name = NULL;
                 if (v & 0x80000000u) {
                     ord = v & 0xFFFFu;
                 } else {
                     IMAGE_IMPORT_BY_NAME32 *ibn = (IMAGE_IMPORT_BY_NAME32 *)(base + v);
-                    name = ibn->Name;
+                    fn_name = ibn->Name;
                 }
-                void *fn = resolve_import(dll, ord, name);
+                void *fn = resolve_import(dll, ord, fn_name);
                 if (!fn) {
-                    if (name) fprintf(stderr, "[pe] unresolved import %s!%s\n", dll, name);
+                    if (fn_name) fprintf(stderr, "[pe] unresolved import %s!%s\n", dll, fn_name);
                     else fprintf(stderr, "[pe] unresolved import %s!#%u\n", dll, ord);
                     fn = FN(missing_import);
                 }
@@ -1669,21 +1658,74 @@ static HMODULE load_pe_library(const char *path) {
             }
         }
     }
-    free(file);
-    if (!register_module(base, image_size, path)) return NULL;
+    if (!register_module(base, image_size, name)) return NULL;
     uint32_t entry_rva = nt->OptionalHeader.AddressOfEntryPoint;
     if (entry_rva) {
         typedef BOOL (WINAPI *DllMainFn)(HMODULE, DWORD, LPVOID);
         DllMainFn entry = (DllMainFn)(base + entry_rva);
-        TRACE("[pe] DllMain %s base=%p entry=%p\n", path, (void *)base, (void *)entry);
+        TRACE("[pe] DllMain %s base=%p entry=%p\n", name, (void *)base, (void *)entry);
         BOOL ok = entry((HMODULE)base, 1, NULL);
         if (!ok) {
-            fprintf(stderr, "[pe] DllMain failed for %s\n", path);
+            fprintf(stderr, "[pe] DllMain failed for %s\n", name);
             return NULL;
         }
     }
     return (HMODULE)base;
 }
+
+static HMODULE load_pe_library(const char *path) {
+    install_fs_teb();
+    FILE *f = fopen(path, "rb");
+    if (!f) { TRACE("[pe] cannot open %s: %s\n", path, strerror(errno)); return NULL; }
+    fseek(f, 0, SEEK_END);
+    long flen = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (flen <= 0) { fclose(f); return NULL; }
+    uint8_t *file = (uint8_t *)malloc((size_t)flen);
+    if (!file) { fclose(f); return NULL; }
+    if (fread(file, 1, (size_t)flen, f) != (size_t)flen) { fclose(f); free(file); return NULL; }
+    fclose(f);
+    HMODULE h = load_pe_image_bytes(file, (size_t)flen, path);
+    free(file);
+    return h;
+}
+
+#ifdef MA7_STATIC_ENGINE
+/* Symbols provided by the generated ma7_embedded_engine.S in static builds. */
+extern const unsigned char ma7_embedded_smw7_start[];
+extern const unsigned char ma7_embedded_smw7_end[];
+extern const unsigned char ma7_embedded_hw_start[];
+extern const unsigned char ma7_embedded_hw_end[];
+
+static int is_embedded_engine_name(const char *name) {
+    if (!name) return 0;
+    const char *bn = base_name(name);
+    return strcasecmp(bn, "M7_EmuSmw7.dll") == 0 || strcasecmp(bn, "M7_EmuHw.dll") == 0;
+}
+
+static const uint8_t *embedded_engine_image(const char *name, size_t *len) {
+    if (!name) return NULL;
+    const char *bn = base_name(name);
+    if (strcasecmp(bn, "M7_EmuSmw7.dll") == 0) {
+        *len = (size_t)(ma7_embedded_smw7_end - ma7_embedded_smw7_start);
+        return ma7_embedded_smw7_start;
+    }
+    if (strcasecmp(bn, "M7_EmuHw.dll") == 0) {
+        *len = (size_t)(ma7_embedded_hw_end - ma7_embedded_hw_start);
+        return ma7_embedded_hw_start;
+    }
+    return NULL;
+}
+
+/* Static builds use the embedded cores by default.  An external engine directory
+ * (MA7_ENGINE_DIR, or an external DLL directory selected by ma7_set_engine_dir) overrides
+ * the embedded cores, so static executables can also load original or dynamic recompiled DLLs. */
+static int external_engine_requested(void) {
+    const char *ov = getenv("MA7_ENGINE_DIR");
+    if (ov && ov[0]) return 1;
+    return access("M7_EmuSmw7.dll", R_OK) == 0 || access("M7_EmuHw.dll", R_OK) == 0;
+}
+#endif
 
 #define SYSTEM_MODULE_HANDLE ((HMODULE)(uintptr_t)0x7C800000)
 
@@ -1703,6 +1745,17 @@ HMODULE WINAPI LoadLibraryA(const char *name) {
     if (!name || !*name) return NULL;
     Module *m = find_module_by_name(name);
     if (m) return (HMODULE)m->base;
+#ifdef MA7_STATIC_ENGINE
+    if (is_embedded_engine_name(name) && !external_engine_requested()) {
+        size_t ilen = 0;
+        const uint8_t *img = embedded_engine_image(name, &ilen);
+        if (img && ilen) {
+            HMODULE eh = load_pe_image_bytes(img, ilen, name);
+            if (!eh) g_last_error = 126;
+            return eh;
+        }
+    }
+#endif
     if (is_system_dll_name(name)) return SYSTEM_MODULE_HANDLE;
     char path[4096];
     if (!resolve_library_path(name, path, sizeof path)) {

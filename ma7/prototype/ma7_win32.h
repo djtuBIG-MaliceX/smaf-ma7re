@@ -17,6 +17,20 @@
 #define MA7_PATH_SEP '\\'
 #define ma7_stricmp _stricmp
 #define MA7_CDECL __cdecl
+#ifdef MA7_STATIC_ENGINE
+/* Static build: map embedded recompiled engine cores (ma7_static_engine.c) instead of
+ * calling the Windows loader for M7_EmuSmw7.dll / M7_EmuHw.dll. External dirs override. */
+HMODULE WINAPI ma7_static_LoadLibraryA(LPCSTR name);
+HMODULE WINAPI ma7_static_LoadLibraryExA(LPCSTR name, HANDLE file, DWORD flags);
+FARPROC WINAPI ma7_static_GetProcAddress(HMODULE h, LPCSTR name);
+HMODULE WINAPI ma7_static_GetModuleHandleA(LPCSTR name);
+BOOL WINAPI ma7_static_FreeLibrary(HMODULE h);
+#define LoadLibraryA ma7_static_LoadLibraryA
+#define LoadLibraryExA ma7_static_LoadLibraryExA
+#define GetProcAddress ma7_static_GetProcAddress
+#define GetModuleHandleA ma7_static_GetModuleHandleA
+#define FreeLibrary ma7_static_FreeLibrary
+#endif
 #else
 #include <stddef.h>
 #include <stdint.h>

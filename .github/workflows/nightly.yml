@@ -12,6 +12,7 @@ on:
       - 'ma7/gui/*.py'
       - 'ma7/gui/static/**'
       - 'ma7/tools/**'
+      - 'ma7/tests/**'
       - 'ma7/engine/**'
       - 'ma7/prototype/*.bin'
       - '.github/workflows/nightly.yml'
@@ -24,6 +25,7 @@ on:
       - 'ma7/gui/*.py'
       - 'ma7/gui/static/**'
       - 'ma7/tools/**'
+      - 'ma7/tests/**'
       - 'ma7/engine/**'
       - 'ma7/prototype/*.bin'
       - '.github/workflows/nightly.yml'
@@ -37,9 +39,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  recompiled-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Install GNU binutils
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binutils
+
+      - name: Build recompiled engine DLLs
+        run: python3 ma7/tools/build_recomp.py --out recompiled_engine
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ma7-recompiled-engine
+          path: recompiled_engine/
+          if-no-files-found: error
+          retention-days: 7
+
   windows-x86-msvc:
+    needs: recompiled-engine
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: pwsh
@@ -50,13 +78,41 @@ jobs:
         with:
           python-version: '3.x'
 
-      - name: Configure 32-bit Release (MSVC)
-        run: cmake -S . -B build-win32-msvc -A Win32
+      - name: Download recompiled engine DLLs
+        uses: actions/download-artifact@v4
+        with:
+          name: ma7-recompiled-engine
+          path: recompiled_engine
+
+      - name: Configure 32-bit Release (MSVC, static recompiled cores)
+        run: |
+          $eng = (Join-Path $PWD 'recompiled_engine')
+          cmake -S . -B build-win32-msvc -A Win32 -DMA7_STATIC_ENGINE=ON "-DMA7_ENGINE_DLL_DIR=$eng"
 
       - name: Build 32-bit Release (MSVC)
         run: cmake --build build-win32-msvc --config Release --parallel
 
-      - name: Smoke-test 32-bit binaries
+      - name: Locate GNU binutils for custom-engine tests
+        shell: pwsh
+        run: |
+          $dirs = @('C:\msys64\usr\bin', 'C:\msys64\mingw32\bin', 'C:\msys64\mingw64\bin', 'C:\msys64\ucrt64\bin', 'C:\Program Files\Git\usr\bin')
+          function Find-Binutils {
+            foreach ($d in $dirs) {
+              if ((Test-Path "$d\as.exe") -and (Test-Path "$d\objcopy.exe")) { return $d }
+            }
+            return $null
+          }
+          $found = Find-Binutils
+          if (-not $found -and (Test-Path 'C:\msys64\usr\bin\bash.exe')) {
+            & 'C:\msys64\usr\bin\bash.exe' -lc 'pacman -Sy --noconfirm binutils'
+            $found = Find-Binutils
+          }
+          if (-not $found) { throw 'GNU as/objcopy not found (needed for custom sound-bank engine build test)' }
+          Add-Content -Path $env:GITHUB_ENV -Value "MA7_AS=$found\as.exe"
+          Add-Content -Path $env:GITHUB_ENV -Value "MA7_OBJCOPY=$found\objcopy.exe"
+          Write-Host "Using GNU binutils from $found"
+
+      - name: Smoke-test static 32-bit binaries
         run: |
           $ErrorActionPreference = 'Stop'
           $exes = 'ma7player','ma7live','live4','livectl','cbprobe','render','gen_table','gen_cc'
@@ -67,43 +123,23 @@ jobs:
             $pe = [BitConverter]::ToInt32($bytes, 0x3C)
             $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
             if ($machine -ne 0x14C) { throw "$path is not an x86 PE (machine=0x$($machine.ToString('X4')))" }
+            if (-not ([System.Text.Encoding]::ASCII.GetString($bytes).Contains('.engsmw7'))) {
+              throw "$path does not contain statically linked recompiled engine sections"
+            }
           }
           & ma7/prototype/ma7player.exe --help > $null
           if ($LASTEXITCODE -ne 0) { throw "ma7player --help failed (exit $LASTEXITCODE)" }
           & ma7/prototype/ma7live.exe --help > $null
           if ($LASTEXITCODE -ne 0) { throw "ma7live --help failed (exit $LASTEXITCODE)" }
-          # CI has no proprietary engine DLLs: render must fail cleanly with the documented JSON error.
-          $PSNativeCommandUseErrorActionPreference = $false
-          $out = (& ma7/prototype/ma7player.exe ma7/samples/minimal.mid no_engine.wav 1 0 127 | Out-String)
-          $rc = $LASTEXITCODE
-          if ($rc -ne 1 -or $out -notmatch 'load M7_EmuSmw7.dll failed') {
-            throw "unexpected missing-engine result (exit $rc): $out"
-          }
-          if (Test-Path no_engine.wav) { Remove-Item no_engine.wav }
-          # GitHub's pwsh wrapper exits with the last native $LASTEXITCODE; the
-          # expected missing-DLL run above returned 1, so force a successful exit.
-          exit 0
 
-      - name: Test GUI metadata parser (no engine required)
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $py = @'
-          import sys, os
-          sys.path.insert(0, os.path.join('ma7', 'gui'))
-          import serve
-          names = [f for f in os.listdir(serve.SAMPLES)
-                   if f.lower().endswith(('.mid', '.mmf', '.smf', '.spf', '.saf'))]
-          assert len(names) >= 16, names
-          info = serve.file_info('minimal.mid')
-          assert info['type'] == 'SMF' and info['note_count'] > 0, info
-          mmf = serve.file_info('sample2.mmf')
-          assert mmf['type'] == 'SMAF (MMF)' and mmf['format'] == 1, mmf
-          import soundbank
-          bank = soundbank.get_soundbank_view()
-          assert len(bank['records']) == 192 and bank['core_counts'] == {'A': 130, 'B': 62}, bank['core_counts']
-          print('gui parser ok; soundbank ok')
-          '@
-          $py | python -
+      - name: Run engine tests with static recompiled cores (Windows)
+        run: python ma7/tests/test_engine.py --mode static --override-dir recompiled_engine
+
+      - name: Run blob editor tests (Windows)
+        run: python ma7/tests/test_blob_editor.py
+
+      - name: Run soundbank editor tests (Windows)
+        run: python ma7/tests/test_soundbank_editor.py
 
       - name: Package Windows x86 MSVC archive
         run: |
@@ -111,7 +147,7 @@ jobs:
           $name = 'smaf-ma7re-windows-x86-msvc'
           $stage = "stage/$name"
           $exes = 'ma7player','ma7live','live4','livectl','cbprobe','render','gen_table','gen_cc'
-          New-Item -ItemType Directory -Force -Path "$stage/ma7/prototype", "$stage/ma7/gui/static", "$stage/ma7/samples", "$stage/ma7/engine", "$stage/ma7/tools", dist | Out-Null
+          New-Item -ItemType Directory -Force -Path "$stage/ma7/prototype", "$stage/ma7/gui/static", "$stage/ma7/samples", "$stage/ma7/engine/recompiled_bin", "$stage/ma7/tools", "$stage/ma7/tests", dist | Out-Null
           foreach ($exe in $exes) { Copy-Item "ma7/prototype/$exe.exe" "$stage/ma7/prototype/" }
           Copy-Item ma7/prototype/setup.bin, ma7/prototype/startblob.bin, ma7/prototype/table.bin, ma7/prototype/drum.bin, ma7/prototype/cctab.bin "$stage/ma7/prototype/"
           Copy-Item ma7/gui/serve.py, ma7/gui/blobedit.py, ma7/gui/soundbank.py "$stage/ma7/gui/"
@@ -119,8 +155,10 @@ jobs:
           Copy-Item ma7/prototype/miditest.py "$stage/ma7/prototype/"
           Copy-Item ma7/samples/* "$stage/ma7/samples/"
           Copy-Item -Recurse ma7/engine/recompiled "$stage/ma7/engine/recompiled"
+          Copy-Item recompiled_engine/M7_EmuSmw7.dll, recompiled_engine/M7_EmuHw.dll "$stage/ma7/engine/recompiled_bin/"
           Copy-Item ma7/engine/README.md "$stage/ma7/engine/"
           Copy-Item ma7/tools/*.py "$stage/ma7/tools/"
+          Copy-Item ma7/tests/*.py "$stage/ma7/tests/"
           Copy-Item README.md, LICENSE.md, AGENTS.md, "ma7/FINDINGS.md" $stage
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/$name.zip" -Force
 
@@ -132,21 +170,34 @@ jobs:
           retention-days: 7
 
   windows-x86-mingw32:
+    needs: recompiled-engine
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Download recompiled engine DLLs
+        uses: actions/download-artifact@v4
+        with:
+          name: ma7-recompiled-engine
+          path: recompiled_engine
+
       - name: Install MinGW32 cross-build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build gcc-mingw-w64-i686 zip file
+          sudo apt-get install -y --no-install-recommends cmake ninja-build gcc-mingw-w64-i686 binutils-mingw-w64-i686 zip file
 
-      - name: Configure 32-bit Windows Release build (MinGW32 cross)
+      - name: Configure 32-bit Windows Release build (MinGW32 cross, static recompiled cores)
         run: |
           cmake -S . -B build-win32-mingw32 -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_SYSTEM_NAME=Windows \
-            -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc
+            -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc \
+            -DMA7_STATIC_ENGINE=ON \
+            -DMA7_ENGINE_DLL_DIR="$PWD/recompiled_engine"
 
       - name: Build 32-bit Windows players and tools (MinGW32)
         run: cmake --build build-win32-mingw32 --parallel
@@ -158,6 +209,7 @@ jobs:
             test -f "ma7/prototype/$exe.exe"
             file "ma7/prototype/$exe.exe" | grep -q "PE32 executable"
             i686-w64-mingw32-objdump -f "ma7/prototype/$exe.exe" | grep -q "pei-i386"
+            i686-w64-mingw32-objdump -h "ma7/prototype/$exe.exe" | grep -q "\.engsmw7"
           done
           i686-w64-mingw32-objdump -p ma7/prototype/ma7player.exe | grep -qi "DLL Name: WINMM"
 
@@ -166,7 +218,7 @@ jobs:
           set -euo pipefail
           name=smaf-ma7re-windows-x86-mingw32
           stage=stage/$name
-          mkdir -p "$stage/ma7/prototype" "$stage/ma7/gui/static" "$stage/ma7/samples" "$stage/ma7/engine" "$stage/ma7/tools" dist
+          mkdir -p "$stage/ma7/prototype" "$stage/ma7/gui/static" "$stage/ma7/samples" "$stage/ma7/engine/recompiled_bin" "$stage/ma7/tools" "$stage/ma7/tests" dist
           for exe in ma7player ma7live live4 livectl cbprobe render gen_table gen_cc; do
             cp "ma7/prototype/$exe.exe" "$stage/ma7/prototype/"
           done
@@ -176,8 +228,10 @@ jobs:
           cp ma7/prototype/miditest.py "$stage/ma7/prototype/"
           cp ma7/samples/* "$stage/ma7/samples/"
           cp -r ma7/engine/recompiled "$stage/ma7/engine/"
+          cp recompiled_engine/M7_EmuSmw7.dll recompiled_engine/M7_EmuHw.dll "$stage/ma7/engine/recompiled_bin/"
           cp ma7/engine/README.md "$stage/ma7/engine/"
           cp ma7/tools/*.py "$stage/ma7/tools/"
+          cp ma7/tests/*.py "$stage/ma7/tests/"
           cp README.md LICENSE.md AGENTS.md ma7/FINDINGS.md "$stage/"
           out="$PWD/dist/$name.zip"
           (cd "$stage" && zip -q -r "$out" ma7 README.md LICENSE.md AGENTS.md FINDINGS.md)
@@ -190,8 +244,9 @@ jobs:
           retention-days: 7
 
   linux-x86-gcc:
+    needs: recompiled-engine
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -199,18 +254,24 @@ jobs:
         with:
           python-version: '3.x'
 
+      - name: Download recompiled engine DLLs
+        uses: actions/download-artifact@v4
+        with:
+          name: ma7-recompiled-engine
+          path: recompiled_engine
+
       - name: Install 32-bit x86 build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build gcc gcc-multilib libc6-dev-i386 file python3
+          sudo apt-get install -y --no-install-recommends cmake ninja-build gcc gcc-multilib libc6-dev-i386 binutils file python3
 
-      - name: Configure 32-bit Linux Release build
+      - name: Configure 32-bit Linux Release build (dynamic)
         run: cmake -S . -B build-linux-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-m32 -DCMAKE_EXE_LINKER_FLAGS=-m32
 
-      - name: Build 32-bit Linux players and tools
+      - name: Build 32-bit Linux dynamic players and tools
         run: cmake --build build-linux-x86 --parallel
 
-      - name: Smoke-test 32-bit Linux binaries
+      - name: Smoke-test dynamic 32-bit Linux binaries (no engine)
         run: |
           set -euo pipefail
           for exe in ma7player ma7live live4 livectl cbprobe render gen_table gen_cc; do
@@ -219,12 +280,6 @@ jobs:
           done
           ./ma7/prototype/ma7player --help | grep -q "Usage:"
           ./ma7/prototype/ma7live --help >/dev/null
-          ./ma7/prototype/ma7live --list | grep -q "MIDI input devices: 0"
-          set +e
-          ./ma7/prototype/ma7live >/dev/null 2>&1
-          rc=$?
-          set -e
-          test "$rc" -eq 1
           set +e
           out=$(./ma7/prototype/ma7player ma7/samples/minimal.mid no_engine.wav 1 0 127)
           rc=$?
@@ -234,31 +289,49 @@ jobs:
           echo "$out" | grep -q "load M7_EmuSmw7.dll failed"
           rm -f no_engine.wav
 
-      - name: Test GUI metadata parser (no engine required)
+      - name: Run tests with dynamically loaded recompiled cores (Linux)
+        env:
+          MA7_ENGINE_DIR: ${{ github.workspace }}/recompiled_engine
         run: |
-          python3 - <<'PY'
-          import sys, os
-          sys.path.insert(0, os.path.join('ma7', 'gui'))
-          import serve
-          names = [f for f in os.listdir(serve.SAMPLES)
-                   if f.lower().endswith(('.mid', '.mmf', '.smf', '.spf', '.saf'))]
-          assert len(names) >= 16, names
-          info = serve.file_info('minimal.mid')
-          assert info['type'] == 'SMF' and info['note_count'] > 0, info
-          mmf = serve.file_info('sample2.mmf')
-          assert mmf['type'] == 'SMAF (MMF)' and mmf['format'] == 1, mmf
-          import soundbank
-          bank = soundbank.get_soundbank_view()
-          assert len(bank['records']) == 192 and bank['core_counts'] == {'A': 130, 'B': 62}, bank['core_counts']
-          print('gui parser ok; soundbank ok')
-          PY
+          set -euo pipefail
+          python3 ma7/tests/test_engine.py --mode dynamic --engine-dir "$MA7_ENGINE_DIR"
+          rm -rf ma7/gui/cache
+          python3 ma7/tests/test_blob_editor.py
+          python3 ma7/tests/test_soundbank_editor.py
+
+      - name: Configure and build static 32-bit Linux harnesses (linked/embedded recompiled cores)
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-linux-x86-static -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS=-m32 -DCMAKE_EXE_LINKER_FLAGS=-m32 \
+            -DMA7_STATIC_ENGINE=ON \
+            -DMA7_ENGINE_DLL_DIR="$PWD/recompiled_engine"
+          cmake --build build-linux-x86-static --parallel
+
+      - name: Smoke-test static 32-bit Linux binaries
+        run: |
+          set -euo pipefail
+          for exe in ma7player ma7live live4 livectl cbprobe render gen_table gen_cc; do
+            test -x "ma7/prototype/$exe"
+            file "ma7/prototype/$exe" | grep -q "ELF 32-bit"
+          done
+          ./ma7/prototype/ma7player --help | grep -q "Usage:"
+
+      - name: Run tests with statically built recompiled cores (Linux)
+        run: |
+          set -euo pipefail
+          unset MA7_ENGINE_DIR || true
+          rm -rf ma7/gui/cache
+          python3 ma7/tests/test_engine.py --mode static --override-dir "$PWD/recompiled_engine"
+          python3 ma7/tests/test_blob_editor.py
+          python3 ma7/tests/test_soundbank_editor.py
 
       - name: Package 32-bit Linux archive
         run: |
           set -euo pipefail
           name=smaf-ma7re-linux-x86
           stage=stage/$name
-          mkdir -p "$stage/ma7/prototype" "$stage/ma7/gui/static" "$stage/ma7/samples" "$stage/ma7/engine" "$stage/ma7/tools" dist
+          mkdir -p "$stage/ma7/prototype" "$stage/ma7/gui/static" "$stage/ma7/samples" "$stage/ma7/engine/recompiled_bin" "$stage/ma7/tools" "$stage/ma7/tests" dist
           for exe in ma7player ma7live live4 livectl cbprobe render gen_table gen_cc; do
             cp "ma7/prototype/$exe" "$stage/ma7/prototype/"
           done
@@ -268,8 +341,10 @@ jobs:
           cp ma7/prototype/miditest.py "$stage/ma7/prototype/"
           cp ma7/samples/* "$stage/ma7/samples/"
           cp -r ma7/engine/recompiled "$stage/ma7/engine/"
+          cp recompiled_engine/M7_EmuSmw7.dll recompiled_engine/M7_EmuHw.dll "$stage/ma7/engine/recompiled_bin/"
           cp ma7/engine/README.md "$stage/ma7/engine/"
           cp ma7/tools/*.py "$stage/ma7/tools/"
+          cp ma7/tests/*.py "$stage/ma7/tests/"
           cp README.md LICENSE.md AGENTS.md ma7/FINDINGS.md "$stage/"
           tar -C stage -czf "dist/$name.tar.gz" "$name"
 
@@ -283,6 +358,7 @@ jobs:
   release:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs:
+      - recompiled-engine
       - windows-x86-msvc
       - windows-x86-mingw32
       - linux-x86-gcc
@@ -313,12 +389,12 @@ jobs:
           Automated nightly build from commit [\`${GITHUB_SHA}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}) on \`${GITHUB_REF_NAME}\`.
 
           Assets:
-          - \`smaf-ma7re-windows-x86-msvc.zip\` - 32-bit Windows harnesses, data blobs, GUI server and sample fixtures built with MSVC
-          - \`smaf-ma7re-windows-x86-mingw32.zip\` - 32-bit Windows harnesses, data blobs, GUI server and sample fixtures built with MinGW-w64
-          - \`smaf-ma7re-linux-x86.tar.gz\` - 32-bit Linux x86 harnesses built with gcc (native PE loader maps the x86 engine DLLs without Wine), data blobs, GUI server and sample fixtures
+          - \`smaf-ma7re-windows-x86-msvc.zip\` - 32-bit Windows harnesses statically linked with the recompiled MA7 cores (no engine DLLs required), built recompiled DLLs/sources, data blobs, GUI server and sample fixtures built with MSVC
+          - \`smaf-ma7re-windows-x86-mingw32.zip\` - 32-bit Windows harnesses statically linked with the recompiled MA7 cores (no engine DLLs required), built recompiled DLLs/sources, data blobs, GUI server and sample fixtures built with MinGW-w64
+          - \`smaf-ma7re-linux-x86.tar.gz\` - 32-bit Linux x86 harnesses with the recompiled MA7 cores built in (no engine DLLs required; native PE loader maps the x86 engine images without Wine), built recompiled DLLs/sources, data blobs, GUI server and sample fixtures
           - \`SHA256SUMS\` - SHA-256 checksums
 
-          Archives contain the harnesses, runtime data blobs (\`setup.bin\`, \`startblob.bin\`, \`table.bin\`, \`drum.bin\`, \`cctab.bin\`), GUI server, sample fixtures, \`miditest.py\`, and \`README.md\`/\`LICENSE.md\`/\`AGENTS.md\`/\`ma7/FINDINGS.md\`. They do **not** include the proprietary Yamaha engine DLLs (\`M7_EmuSmw7.dll\`, \`M7_EmuHw.dll\`) or generated WAV files: to run, unpack the archive and place the two DLLs in the archive root next to \`README.md\` (the harnesses walk up from \`ma7/prototype\` to find them). Offline rendering, live-note demos, generators and the GUI work on Windows x86 and Linux x86 without Wine. Python 3 is needed for the GUI server; the Linux archive also needs the 32-bit x86 glibc runtime (e.g. \`libc6:i386\` on Debian/Ubuntu). Windows-only: \`ma7live\` realtime WinMM MIDI/waveOut/keyboard mode, \`ma7player\` mode 1 (DirectSound) and \`--play\`.
+          Archives contain the harnesses, runtime data blobs (\`setup.bin\`, \`startblob.bin\`, \`table.bin\`, \`drum.bin\`, \`cctab.bin\`), GUI server, sample fixtures, \`miditest.py\`, \`README.md\`/\`LICENSE.md\`/\`AGENTS.md\`/\`ma7/FINDINGS.md\`, recompiled sources/tools/tests, and the built recompiled engine DLLs under \`ma7/engine/recompiled_bin/\`. The static harnesses run out of the box using the recompiled MA7 cores and do **not** require proprietary Yamaha DLLs. They do **not** include the proprietary Yamaha DLLs (\`M7_EmuSmw7.dll\`, \`M7_EmuHw.dll\`) or generated WAV files: to use the original Yamaha engine instead, place those two DLLs in the archive root next to \`README.md\` (the static harnesses detect an external engine directory) or build the dynamic configuration; to load the bundled recompiled DLLs dynamically, set \`MA7_ENGINE_DIR=ma7/engine/recompiled_bin\`. Offline rendering, live-note demos, generators and the GUI work on Windows x86 and Linux x86 without Wine. Python 3 is needed for the GUI server; the Linux archive also needs the 32-bit x86 glibc runtime (e.g. \`libc6:i386\` on Debian/Ubuntu) and GNU \`as\`/\`objcopy\` only if rebuilding the engine/custom sound bank.
           EOF
           gh release delete nightly --yes --cleanup-tag >/dev/null 2>&1 || true
           gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/nightly" >/dev/null 2>&1 || true

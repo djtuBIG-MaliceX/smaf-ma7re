@@ -8,7 +8,7 @@ Reverse-engineered harnesses for Yamaha's MA7 SMAF/SMF emulation core (2005 Yama
 2. **Live MIDI synth** — WinMM MIDI input (plus QWERTY fallback) → MA7 hardware register-stream injection → `waveOut` (`ma7/prototype/ma7live.exe`).
 3. **Web GUI** — channel/instrument cards, keyboard preview, piano roll, tracks, notes table, playback transport, scripted live-injection demo (`ma7/gui/serve.py` + `ma7/gui/static/index.html`), plus data-blob editor (`ma7/gui/blobedit.py` + `static/editor.html`: setup.bin/startblob.bin/table.bin/drum.bin/cctab.bin) and built-in tone-bank editor/custom-engine builder (`ma7/gui/soundbank.py`: 192 K FM/PCM records, custom 64 KiB bank → recompiled custom Hw engine → `render?engine=custom`).
 4. **Deep RE notes** — API map, register/FIFO decode, evidence and frontend plan (`ma7/FINDINGS.md`).
-5. **Engine decompilation & recompiled DLLs** — full IDA Hex-Rays pseudocode + exact GAS assembly/data sources under `ma7/engine/`, rebuilt with `ma7/tools/build_recomp.py` (or CMake target `recomp_engine`) and A/B-verified with `ma7/tools/equiv_engines.py`; harnesses select an engine dir via `MA7_ENGINE_DIR`.
+5. **Engine decompilation & recompiled cores** — full IDA Hex-Rays pseudocode + exact GAS assembly/data sources under `ma7/engine/`, rebuilt with `ma7/tools/build_recomp.py` (or CMake target `recomp_engine`) into dynamic replacement DLLs or statically linked/embedded into the executables via `-DMA7_STATIC_ENGINE=ON` (`ma7/tools/build_static_engine.py` on Windows; `.incbin` images on Linux), and A/B-verified with `ma7/tools/equiv_engines.py`; harnesses select an external engine dir via `MA7_ENGINE_DIR` (static EXEs use embedded cores by default and external dirs as override).
 6. **Blob / sound-bank data editor** — `/editor` page in the GUI for the runtime blobs with decoded register/voice fields, validation, save/restore/backups, plus the "Tone bank (MIDI)" tab for the built-in 64 KiB Hw tone bank (FM/PCM records) with custom-bank save/restore, custom-engine build, and test-render. Sound-bank structure map: `ma7/FINDINGS.md` §8 + `.work/ledgers/M4*`; CLI helper `ma7/tools/soundbank_inspect.py`.
 
 ## Hard rules for agents
@@ -41,7 +41,8 @@ ma7/
     recompiled/
       M7_EmuHw/                PE manifest + sections/text.s + data blobs (buildable)
       M7_EmuSmw7/              PE manifest + sections/text.s + data blobs (buildable)
-  tools/                       build_recomp.py, equiv_engines.py, soundbank_inspect.py, IDA decompile/reassemble pipeline scripts
+  tools/                       build_recomp.py, build_static_engine.py, equiv_engines.py, soundbank_inspect.py, IDA decompile/reassemble pipeline scripts
+  tests/                       test_engine.py (all harnesses, dynamic/static/override), test_blob_editor.py, test_soundbank_editor.py
   prototype/
     ma7player.c                SMF/MMF player CLI: offline WAV render / mode 1 DirectSound realtime / --play / --help (JSON stats)
     ma7live.c                  live MIDI/keyboard synth (waveOut, 32 voices)
@@ -57,7 +58,8 @@ ma7/
     ma7_win32.h                portable Win32/path compatibility header: shared engine-dir/exe-dir helpers,
                                Win32 declarations, minimal PE32 structs for the Linux build
     ma7_linux_pe.c             Linux x86 only: native 32-bit PE loader (map/relocate/imports/DllMain) + Win32
-                               import shims letting the engine DLLs run without Wine
+                               import shims letting the engine DLLs run without Wine; embedded static images
+    ma7_static_engine.c        Windows static-core wrappers (module/export/import/resource wrappers; DllMain init)
     miditest.py                WinMM MIDI loopback sender (device 2 → live synth input 0)
     setup.bin, startblob.bin, table.bin, drum.bin, cctab.bin   runtime data blobs
     gui/
@@ -75,6 +77,8 @@ ma7/
 Optional: `cmake --build <builddir> --target recomp_engine` reassembles the recompiled replacement DLLs from `ma7/engine/recompiled/` into `<builddir>/recompiled_engine/` and verifies their SHA-256 against the shipped 2005 binaries (requires Python 3 + GNU `as`/`objcopy`; outputs never tracked). `python ma7/tools/equiv_engines.py --new-dir <dir>` A/B-compares original vs replacement engine WAVs (`MA7_ENGINE_DIR`). The GUI "Tone bank (MIDI)" tab builds a custom-bank engine via `ma7/tools/build_recomp.py --src-root <tmp> --out ma7/gui/cache/custom_engine --no-verify` (outputs only under git-ignored `ma7/gui/cache/`).
 
 CMake is the build system; configure from the repo root. **A 32-bit x86 compiler is required; 64-bit builds are not supported** and CMake exits with an error when `CMAKE_SIZEOF_VOID_P` is not 4. Build outputs go into the build tree (e.g. `build-win32/Release/*.exe`) and are also copied to `ma7/prototype/` (all git-ignored) so the GUI finds them. Runtime blobs (`setup.bin`, `startblob.bin`, `table.bin`, `drum.bin`, `cctab.bin`) are copied next to the build-tree executables as well, so both locations are runnable.
+
+Static recompiled-core build (no engine DLL files at runtime): `cmake -S . -B build-static -DMA7_STATIC_ENGINE=ON [-DMA7_ENGINE_DLL_DIR=<recompiled-dir>] && cmake --build build-static`. Windows converts the recompiled PE32 images into a COFF object via `ma7/tools/build_static_engine.py` and links them into each EXE (`ma7_static_engine.c` wrappers); Linux embeds the images via `.incbin` and loads them through `ma7_linux_pe.c`. If `MA7_ENGINE_DLL_DIR` is omitted CMake auto-runs `build_recomp.py --out <build>/recompiled_engine` at configure time (Python 3 + GNU `as`/`objcopy`). Static EXEs still honor `MA7_ENGINE_DIR`/external DLLs in the engine dir as an override. Tracked tests: `python ma7/tests/test_engine.py --mode dynamic --engine-dir <dir>` / `--mode static --override-dir <dir>`, plus `ma7/tests/test_blob_editor.py` and `test_soundbank_editor.py`. CI builds the recompiled DLLs in `recompiled-engine`, runs these tests on Windows MSVC and Linux with native recompiled cores, and packages static EXEs + `ma7/engine/recompiled_bin/` + sources/tools/tests in nightly archives.
 
 Linux x86 (32-bit ELF, gcc-multilib; no Wine):
 
@@ -202,6 +206,7 @@ Root-DLL proof: if `M7_EmuHw.dll` is temporarily missing from the repo root, `ma
 - `ma7live` sample rate is fixed at 48 kHz (blobs probed at 48 kHz). Runtime CLI options: `--list`, `--midi-device N`/`-d N`, `--no-midi`, `--no-keyboard`/`-K`, `--buffer-ms N` (default 10, 4..250), `--buffers N` (default 6, 2..32), `--reverb N` (0..127, initial reverb send override; 0 = dry), `--selftest`, `--help`. Audio loop uses `timeBeginPeriod(1)` + `Sleep(1)` and prints `underruns=` / `write_fail=` on exit.
 - `ma7live.c` `--selftest`, `live4.exe`, `livectl.exe` write their WAVs next to the exe (`ma7/prototype/*.wav`) — git-ignored; remove after testing.
 - All harnesses are 32-bit x86 PE; Frida/RE tools noted in `ma7/FINDINGS.md` are not required at runtime.
+- Static recompiled-core EXEs contain the engine images per executable (~14 MB per Windows EXE) and use them when no external engine DLLs are present; original Yamaha DLLs, dynamic recompiled DLLs, or a custom-bank engine can still be selected via `MA7_ENGINE_DIR` or by placing the DLL pair in the engine dir. Nightly archives include statically linked harnesses plus built recompiled DLLs under `ma7/engine/recompiled_bin/`.
 - Tone-bank editor/custom engine limits: built-in low-K bank only (`0x800..0x26de`; sample bytes editable via `bank_hex`/record patch, no waveform preview); core-B record semantic length 39 B overlaps built-in spacings 14/30/40 B (safe-len/overlap flagged); MMF high-K voices (K `0x10000..0x13FFF`, 16 KiB at `0x10222EA0`) are read-only and exact MTR event grammar is still open (M4 §9); 2-op FM records untested; custom engine builds require GNU `as`/`objcopy` and outputs stay under git-ignored `ma7/gui/cache/`. Recompilation scope is the 2005 ATS DLL pair (2007 copies under `.work/dll2007/` are out of scope).
 
 ## Engine addresses (for deeper work; M7_EmuSmw7.dll variant 0, base 0x10000000)

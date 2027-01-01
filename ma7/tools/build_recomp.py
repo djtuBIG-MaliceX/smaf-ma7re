@@ -41,10 +41,13 @@ def find_tool(env_name, names):
         p = shutil.which(n)
         if p:
             return p
-    for cand in (r"C:\msys64\mingw32\bin\as.exe", r"C:\msys64\mingw32\bin\objcopy.exe",
-                 "/usr/bin/as", "/usr/bin/objcopy"):
-        if os.path.basename(cand) in names and os.path.exists(cand):
-            return cand
+    for d in (r"C:\msys64\usr\bin", r"C:\msys64\mingw32\bin", r"C:\msys64\mingw64\bin",
+              r"C:\msys64\ucrt64\bin", r"C:\Program Files\Git\usr\bin",
+              "/usr/bin", "/usr/local/bin"):
+        for n in names:
+            cand = os.path.join(d, n)
+            if os.path.exists(cand):
+                return cand
     return None
 
 

@@ -46,7 +46,14 @@ Each rebuilt DLL's SHA-256 is checked against the manifest original hash; the bu
 it differs. For an intentionally modified engine (e.g. a customized sound-bank `data.bin`),
 pass `--no-verify` to `build_recomp.py`; the build report records the new hash. `--src-root`
 builds from a copied/modified source tree (the GUI tone-bank builder uses this).
-Use the replacement DLLs with the harnesses via `MA7_ENGINE_DIR`:
+Static recompiled-core build (no engine DLLs at runtime): configure harnesses with
+`-DMA7_STATIC_ENGINE=ON` (and optionally `-DMA7_ENGINE_DLL_DIR=<recompiled-dir>` with prebuilt
+DLLs; otherwise CMake runs `build_recomp.py` into `<build>/recompiled_engine`). On Windows
+`ma7/tools/build_static_engine.py` converts the recompiled PE32 images into a COFF object with
+relocations/IAT thunks linked directly into each EXE (`ma7/prototype/ma7_static_engine.c`
+supplies wrappers); on Linux the images are embedded via generated `.incbin` blobs and loaded
+in-process by `ma7_linux_pe.c`. Static EXEs still honor `MA7_ENGINE_DIR`/external engine DLLs
+as an override. Use the replacement DLLs with the harnesses via `MA7_ENGINE_DIR`:
 
 ```bash
 MA7_ENGINE_DIR=$PWD/build-recomp/engine ma7/prototype/ma7player.exe ma7/samples/minimal.mid out.wav 2
@@ -60,7 +67,9 @@ python ma7/tools/equiv_engines.py --new-dir build-recomp/engine
   `ma7/tools/`: `idalib_decompile_all.py` (exports all functions), `ida_dump_boundaries.py`
   (instruction boundaries), `reassemble_section.py` (boundary -> exact GAS assembly),
   `build_recomp.py` (assemble + PE rebuilder), `equiv_engines.py` (A/B WAV equivalence),
-  `soundbank_inspect.py` (tone-bank/MMF/setup blob inspector, port-3 encoder, `patch-tone`).
+  `soundbank_inspect.py` (tone-bank/MMF/setup blob inspector, port-3 encoder, `patch-tone`),
+  `build_static_engine.py` (COFF static-link object + import thunks generator), and the tracked
+  test suite under `ma7/tests/` (`test_engine.py` dynamic/static/override, editor tests).
 - Sound-bank/custom MIDI path: built-in 64 KiB tone bank extracted from `M7_EmuHw.dll @0x20F0E0`
   (= tracked `recompiled/M7_EmuHw/sections/data.bin @0x110E0`) with 192 K records (130 core-A FM /
   62 core-B PCM); MMF embedded voices upload to runtime high-K tone RAM (K `0x10000..0x13FFF`,
